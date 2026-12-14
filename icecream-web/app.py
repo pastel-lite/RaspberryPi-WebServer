@@ -1,5 +1,9 @@
 """냉동고 웹 화면. Python 표준 라이브러리만 사용한다."""
 import argparse
+import hashlib
+import hmac
+import secrets
+from http.cookies import SimpleCookie
 import json
 import math
 import mimetypes
@@ -42,6 +46,12 @@ class Freezer:
                 CREATE TABLE IF NOT EXISTS events (
                   id INTEGER PRIMARY KEY, source TEXT NOT NULL, kind TEXT NOT NULL,
                   started REAL NOT NULL, alerted REAL NOT NULL, acknowledged REAL, resolved REAL);
+            """)
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, password_hash TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS stores (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS devices (id INTEGER PRIMARY KEY CHECK(id=1), user_id INTEGER NOT NULL, store_id INTEGER NOT NULL, name TEXT NOT NULL);
             """)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(events)")}
             if "settings_snapshot" not in columns:
@@ -245,6 +255,7 @@ class Freezer:
                     raise ValueError("시간은 1~86400초로 입력해주세요")
                 with self.db() as db:
                     db.execute("UPDATE settings SET body=? WHERE id=1", (json.dumps(new),))
+                    db.execute("UPDATE devices SET name=? WHERE id=1", (new["name"],))
                 self.settings = new
                 self.conditions.clear()
             elif path == "/api/mode":
@@ -282,19 +293,92 @@ class Freezer:
             return self.status()
 
 
+    @staticmethod
+    def password_hash(password, salt):
+        return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 310000).hex()
+
+    def account(self, path, data, user_id=None):
+        with self.lock, self.db() as db:
+            if path in ("/api/signup", "/api/login"):
+                username = data.get("username", "")
+                password = data.get("password", "")
+                if not isinstance(username, str): raise ValueError("아이디를 확인해주세요")
+                username = username.strip().lower()
+                if not re.fullmatch(r"[a-z0-9_.-]{3,32}", username) or not isinstance(password, str) or not 8 <= len(password) <= 128:
+                    raise ValueError("아이디는 영문·숫자와 . _ - 로 3~32자, 비밀번호는 8~128자로 입력해주세요")
+                row = db.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
+                if path == "/api/signup":
+                    if row: raise ValueError("이미 사용 중인 아이디예요")
+                    salt = secrets.token_hex(16)
+                    user_id = db.execute("INSERT INTO users(username,salt,password_hash) VALUES(?,?,?)", (username,salt,self.password_hash(password,salt))).lastrowid
+                else:
+                    if not row or not hmac.compare_digest(row["password_hash"], self.password_hash(password,row["salt"])):
+                        raise ValueError("아이디 또는 비밀번호를 확인해주세요")
+                    user_id = row["id"]
+                token = secrets.token_urlsafe(32)
+                db.execute("INSERT INTO sessions VALUES(?,?,?)", (hashlib.sha256(token.encode()).hexdigest(),user_id,time.time()+86400*7))
+                return {"username":username}, token
+            if path == "/api/stores":
+                name = data.get("name", "")
+                if not isinstance(name,str) or not 1 <= len(name.strip()) <= 40: raise ValueError("매장 이름은 1~40자로 입력해주세요")
+                db.execute("INSERT INTO stores(user_id,name) VALUES(?,?)",(user_id,name.strip()))
+            elif path == "/api/device":
+                name, store = data.get("name", ""), data.get("store_id")
+                if not isinstance(name,str) or not 1 <= len(name.strip()) <= 40: raise ValueError("냉동고 이름은 1~40자로 입력해주세요")
+                if not db.execute("SELECT 1 FROM stores WHERE id=? AND user_id=?",(store,user_id)).fetchone(): raise ValueError("매장을 선택해주세요")
+                if db.execute("SELECT 1 FROM devices WHERE id=1").fetchone(): raise ValueError("이 장비는 이미 등록되어 있어요")
+                db.execute("INSERT INTO devices VALUES(1,?,?,?)",(user_id,store,name.strip()))
+                self.settings["name"] = name.strip()
+                db.execute("UPDATE settings SET body=? WHERE id=1", (json.dumps(self.settings),))
+            return {}, None
+
+    def user_for_token(self, token):
+        if not token: return None
+        with self.db() as db:
+            row = db.execute("SELECT users.id,users.username FROM sessions JOIN users ON users.id=sessions.user_id WHERE token_hash=? AND expires>?", (hashlib.sha256(token.encode()).hexdigest(),time.time())).fetchone()
+            return dict(row) if row else None
+
+    def overview(self, user_id):
+        with self.db() as db:
+            stores = [dict(r) for r in db.execute("SELECT id,name FROM stores WHERE user_id=? ORDER BY id",(user_id,))]
+            device = db.execute("SELECT id,store_id,name FROM devices WHERE user_id=?",(user_id,)).fetchone()
+            return {"stores": stores, "device": dict(device) if device else None,
+                    "device_available": not bool(db.execute("SELECT 1 FROM devices WHERE id=1").fetchone())}
+
+
 def handler(app):
     class Handler(BaseHTTPRequestHandler):
-        def json_response(self, status, data):
+        def current_user(self):
+            cookie = SimpleCookie()
+            try: cookie.load(self.headers.get("Cookie", ""))
+            except Exception: return None
+            return app.user_for_token(cookie["session"].value if "session" in cookie else None)
+
+        def json_response(self, status, data, cookie=None):
             body = json.dumps(data, ensure_ascii=False).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            if cookie is not None: self.send_header("Set-Cookie", cookie)
             self.end_headers()
             self.wfile.write(body)
 
         def do_GET(self):
             path = urlparse(self.path).path
+            user = self.current_user()
+            if path == "/api/session":
+                self.json_response(200, {"user": user})
+                return
+            if path.startswith("/api/") and not user:
+                self.json_response(401, {"error": "로그인이 필요해요"})
+                return
+            if path == "/api/overview":
+                self.json_response(200, app.overview(user["id"]))
+                return
+            if path.startswith("/api/") and not app.overview(user["id"])["device"]:
+                self.json_response(403, {"error": "냉동고를 먼저 등록해주세요"})
+                return
             if path == "/api/status":
                 self.json_response(200, app.status())
                 return
@@ -331,7 +415,26 @@ def handler(app):
                 data = json.loads(self.rfile.read(length))
                 if not isinstance(data, dict):
                     raise ValueError("입력 형식을 확인해주세요")
-                self.json_response(200, app.update(urlparse(self.path).path, data))
+                path = urlparse(self.path).path
+                user = self.current_user()
+                if path in ("/api/signup", "/api/login"):
+                    result, token = app.account(path, data)
+                    self.json_response(200, result, f"session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800")
+                elif path == "/api/logout":
+                    if user:
+                        cookie = SimpleCookie(); cookie.load(self.headers.get("Cookie", ""))
+                        if "session" in cookie:
+                            with app.db() as db: db.execute("DELETE FROM sessions WHERE token_hash=?", (hashlib.sha256(cookie["session"].value.encode()).hexdigest(),))
+                    self.json_response(200, {}, "session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0")
+                elif not user:
+                    self.json_response(401, {"error": "로그인이 필요해요"})
+                elif path in ("/api/stores", "/api/device"):
+                    app.account(path, data, user["id"])
+                    self.json_response(200, app.overview(user["id"]))
+                elif not app.overview(user["id"])["device"]:
+                    self.json_response(403, {"error": "냉동고를 먼저 등록해주세요"})
+                else:
+                    self.json_response(200, app.update(path, data))
             except (ValueError, TypeError) as error:
                 self.json_response(400, {"error": str(error)})
 

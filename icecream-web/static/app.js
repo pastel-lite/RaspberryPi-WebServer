@@ -1,6 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const state = { data: null, filter: 'all', formLoaded: false, lost: false, busy: false, detailId: null, detailMode: null, detail: null, detailLoading: false, detailVersion: 0 };
+const state = { user: null, overview: null, accountMode: 'login', data: null, filter: 'all', formLoaded: false, lost: false, busy: false, detailId: null, detailMode: null, detail: null, detailLoading: false, detailVersion: 0 };
 const clock = value => value ? new Date(value * 1000).toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit', hour12: false}) : '—';
 const fullDate = value => new Date(value * 1000).toLocaleDateString('ko-KR', {month: 'long', day: 'numeric', weekday: 'long'});
 const title = event => event.kind === 'door' ? '문 열림 경고' : '온도 이상 경고';
@@ -16,7 +16,7 @@ async function request(path = '/api/status', body) {
   return data;
 }
 async function refresh() {
-  if (state.busy) return;
+  if (state.busy || !state.user || !state.overview?.device) return;
   state.busy = true;
   try {
     state.data = await request(); state.lost = false;
@@ -38,12 +38,13 @@ async function change(path, body, message) {
 }
 
 function route() {
-  const selected = ['home', 'history', 'settings'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home';
+  let selected = ['dashboard', 'home', 'history', 'settings'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard';
+  if (!state.overview?.device && selected !== 'dashboard') { selected = 'dashboard'; location.hash = 'dashboard'; }
   for (const page of document.querySelectorAll('.page')) page.hidden = page.id !== selected;
   for (const link of document.querySelectorAll('[data-nav]')) {
     if (link.dataset.nav === selected) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
   }
-  document.title = `${selected === 'home' ? '냉동고 현황' : selected === 'history' ? '지난 기록' : '냉동고 설정'} · 아이스크림을 지켜라!`;
+  document.title = `${selected === 'dashboard' ? '매장 전체' : selected === 'home' ? '냉동고 현황' : selected === 'history' ? '지난 기록' : '냉동고 설정'} · 아이스크림을 지켜라!`;
   window.scrollTo(0, 0);
 }
 
@@ -309,6 +310,54 @@ $('retry').onclick = refresh;
 window.addEventListener('hashchange', route);
 window.addEventListener('resize', () => { if (state.data) drawChart(state.data); if (state.detail && $('detail-chart')) drawChart(state.detail, $('detail-chart')); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
-route(); refresh();
+start();
 setInterval(() => { if (!document.hidden) refresh(); }, 3000);
 setInterval(() => { if (!document.hidden && !state.busy) loadEventDetail(); }, 5000);
+
+function showAccount() { $('application').hidden = true; $('account-screen').hidden = false; }
+function showApp() { $('account-screen').hidden = true; $('application').hidden = false; }
+function setAccountMode(mode) {
+  state.accountMode = mode; const signup = mode === 'signup';
+  $('account-title').textContent = signup ? '회원가입' : '로그인';
+  $('account-description').textContent = signup ? '계정을 만들고 매장을 등록해보세요.' : '계정에 로그인하고 매장 현황을 확인하세요.';
+  $('account-submit').textContent = signup ? '계정 만들기' : '로그인';
+  $('account-switch-label').textContent = signup ? '이미 계정이 있나요?' : '아직 계정이 없나요?';
+  $('account-switch').textContent = signup ? '로그인' : '회원가입';
+  $('account-password').autocomplete = signup ? 'new-password' : 'current-password';
+  $('account-error').textContent = ''; $('username-error').textContent = ''; $('password-error').textContent = '';
+}
+$('account-switch').onclick = () => setAccountMode(state.accountMode === 'login' ? 'signup' : 'login');
+$('account-form').onsubmit = async e => {
+  e.preventDefault(); const f=e.currentTarget, u=f.elements.namedItem('username'), p=f.elements.namedItem('password');
+  $('username-error').textContent = ''; $('password-error').textContent = ''; $('account-error').textContent = '';
+  if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(u.value.trim())) { $('username-error').textContent='영문·숫자와 . _ - 로 3~32자를 입력해주세요.'; u.focus(); return; }
+  if (p.value.length < 8 || p.value.length > 128) { $('password-error').textContent='비밀번호는 8~128자로 입력해주세요.'; p.focus(); return; }
+  const button=$('account-submit'); button.disabled=true;
+  try { await request('/api/'+state.accountMode, {username:u.value, password:p.value}); p.value=''; location.hash='dashboard'; await start(); }
+  catch(err) { $('account-error').textContent=err.message; }
+  finally {button.disabled=false;}
+};
+$('logout').onclick = async () => { try { await request('/api/logout', {}); state.user=null; state.overview=null; state.data=null; state.formLoaded=false; setAccountMode('login'); showAccount(); } catch(err) { toast(err.message); } };
+async function start() {
+  try { const session=await request('/api/session'); state.user=session.user; if (!state.user) { showAccount(); return; }
+    state.overview=await request('/api/overview'); showApp(); renderStores(); route(); refresh();
+  } catch(err) { showAccount(); $('account-error').textContent='서버에 연결할 수 없어요. 다시 시도해주세요.'; }
+}
+function renderStores() {
+  const list=$('store-list'); list.replaceChildren(); const data=state.overview;
+  if (!data.stores.length) { const empty=el('div','empty-state store-empty'); empty.append(el('h2','','아직 등록된 매장이 없어요'),el('p','','매장을 추가하고 냉동고를 등록해보세요.')); list.append(empty); return; }
+  for (const store of data.stores) {
+    const card=el('article','store-card'); const head=el('div','store-card-head'); const titleBox=el('div'); titleBox.append(el('p','date-label','매장'),el('h2','',store.name)); head.append(titleBox); card.append(head);
+    if (data.device?.store_id===store.id) { const link=el('a','device-link'); link.href='#home'; const text=el('div'); text.append(el('strong','',data.device.name),el('p','','냉동고 현황 보기')); link.append(text,el('span','','›')); card.append(link); }
+    else { const msg=el('p','store-hint','등록된 냉동고가 없어요.'); card.append(msg);
+      if (data.device_available) { const b=el('button','secondary-button','냉동고 등록'); b.type='button'; b.onclick=()=>openDevice(store.id); card.append(b); }
+    } list.append(card);
+  }
+  if (!data.device_available && !data.device) list.append(el('p','store-hint','이 장비는 다른 계정에 등록되어 있어요.'));
+}
+function openDevice(id) { const select=$('device-store'); select.replaceChildren(); for (const store of state.overview.stores) { const o=el('option','',store.name); o.value=store.id; select.append(o); } select.value=String(id); $('device-form').hidden=false; $('device-name').focus(); }
+$('show-store-form').onclick=()=>{ $('store-form').hidden=false; $('store-name').focus(); };
+$('cancel-store').onclick=()=>{ $('store-form').hidden=true; };
+$('cancel-device').onclick=()=>{ $('device-form').hidden=true; };
+$('store-form').onsubmit=async e=>{ e.preventDefault(); const f=e.currentTarget, name=f.elements.name, error=f.querySelector('.field-error'); error.textContent=''; if (!name.value.trim()) { error.textContent='매장 이름을 입력해주세요.'; name.focus(); return; } const b=f.querySelector('[type=submit]'); b.disabled=true; try { state.overview=await request('/api/stores',{name:name.value}); f.reset(); f.hidden=true; renderStores(); toast('매장을 추가했어요'); } catch(err){ error.textContent=err.message; } finally{ b.disabled=false; } };
+$('device-form').onsubmit=async e=>{ e.preventDefault(); const f=e.currentTarget, name=f.elements.name, error=f.querySelector('.field-error'); error.textContent=''; if (!name.value.trim()) {error.textContent='냉동고 이름을 입력해주세요.'; name.focus(); return;} const b=f.querySelector('[type=submit]'); b.disabled=true; try { state.overview=await request('/api/device',{name:name.value,store_id:Number(f.elements.namedItem('store_id').value)}); f.reset(); f.hidden=true; renderStores(); location.hash='home'; await refresh(); } catch(err){error.textContent=err.message;} finally{b.disabled=false;} };
