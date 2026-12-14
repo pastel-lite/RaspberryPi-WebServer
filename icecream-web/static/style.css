@@ -44,3 +44,23 @@ dialog{width:min(670px,calc(100% - 32px));max-height:90dvh;overflow-y:auto;overs
 @media(max-width:760px){.mobile-menu-nav{display:block;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:5px 0;margin:3px 0}.account-menu summary{padding:5px;gap:5px}.account-menu .account-name{display:none}.account-avatar{width:30px;height:30px}.account-popover{width:210px}.device-selection{grid-template-columns:1fr}.selection-card{min-height:130px;padding:20px}.select-heading{margin-bottom:22px}.select-heading h1{font-size:26px}.topbar{gap:10px}.mobile-brand{min-width:0}}
 .store-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.store-manage{flex:none;background:#eef3f3;color:var(--blue);border-radius:6px;padding:8px 12px;min-height:40px;font-size:14px}.manage-form{display:grid;gap:8px;margin:20px 0}.manage-form label{font-weight:500}.manage-form input,.manage-form select{width:100%;min-height:48px;border:1px solid var(--line);border-radius:7px;background:#fff;padding:10px 12px;font:inherit}.manage-form .secondary-button{justify-self:start}.delete-store{color:#995345;background:none;padding:10px 0;min-height:44px}.entry-form code{overflow-wrap:anywhere}
 .push-settings{max-width:680px;margin:35px auto 0;padding:24px 28px;background:#fff;border:1px solid var(--line);border-radius:12px}.push-settings h2{font-size:20px}.push-settings p{font-size:14px;margin-top:8px}.push-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}@media(max-width:760px){.push-settings{padding:20px}}
+
+/* Shared shell: aligned to the Figma navigation and account treatment. */
+.sidebar{width:240px;padding:32px 16px;border-right:1px solid #d9e1e0}
+.brand{gap:12px;padding:0 8px;min-height:44px;font-size:16px;font-weight:600;line-height:1.4;letter-spacing:-.5px;white-space:nowrap}
+.brand svg{width:32px;height:32px}
+.nav-label{margin:40px 14px 8px;color:#667a84;font-size:12px;font-weight:500}
+.sidebar nav{gap:6px}
+.sidebar nav a{min-height:46px;padding:11px 14px;border-radius:8px;font-size:15px}
+.workspace{margin-left:240px}
+.topbar{height:76px;padding:0 40px}
+.account-menu summary{min-height:44px;padding:6px 12px 6px 6px;border-radius:9px;gap:9px}
+.account-avatar{width:30px;height:30px;border-radius:6px;font-size:13px;font-weight:600;color:var(--blue)}
+.account-name{font-weight:500}
+.account-popover{border-radius:9px}
+.selection-card{min-height:140px;align-items:center}
+.selection-copy{gap:5px}
+.small-action,.secondary-button,.store-manage,.selection-add{border-radius:8px}
+@media(max-width:1060px) and (min-width:761px){.sidebar{width:205px;padding:28px 12px}.workspace{margin-left:205px}.brand{font-size:14px;gap:8px}.brand svg{width:28px;height:28px}.topbar{padding:0 28px}}
+@media(max-width:760px){.workspace{margin-left:0}.topbar{height:68px;padding:0 22px}.mobile-brand{display:flex;align-items:center;gap:8px;white-space:nowrap}.mobile-brand svg{width:26px;height:26px;flex:none;fill:none;stroke:var(--blue);stroke-width:1.8}.account-menu summary{padding:6px 8px;gap:7px}.account-avatar{width:30px;height:30px}.selection-card{min-height:136px}}
+@media(max-width:370px){.topbar{padding:0 15px}.mobile-brand{font-size:14px}.mobile-brand svg{width:23px;height:23px}}

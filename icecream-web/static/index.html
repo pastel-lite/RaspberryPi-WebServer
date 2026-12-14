@@ -12,7 +12,7 @@
 <body>
   <section id="account-screen" class="account-screen" hidden>
     <div class="account-intro"><p class="date-label">아이스크림을 지켜라!</p><h1>소중한 냉기를<br>함께 지켜요.</h1><p>매장과 냉동고의 상태를 한곳에서 확인하세요.</p></div>
-    <div class="account-card"><p class="date-label">ICE CREAM CARE</p><h2 id="account-title">로그인</h2><p id="account-description">계정에 로그인하고 매장 현황을 확인하세요.</p>
+    <div class="account-card"><p class="date-label">아이스크림을 지켜라!</p><h2 id="account-title">로그인</h2><p id="account-description">계정에 로그인하고 매장 현황을 확인하세요.</p>
       <form id="account-form" novalidate><label for="account-username">아이디</label><input id="account-username" name="username" autocomplete="username" required minlength="3" maxlength="32"><small id="username-error" class="field-error"></small><label for="account-password">비밀번호</label><input id="account-password" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128"><small id="password-error" class="field-error"></small><p id="account-error" class="field-error" role="alert"></p><button type="submit" class="primary-button" id="account-submit">로그인</button></form>
       <p class="account-switch"><span id="account-switch-label">아직 계정이 없나요?</span> <button id="account-switch" type="button">회원가입</button></p>
     </div>
@@ -21,23 +21,22 @@
   <aside class="sidebar">
     <a href="#dashboard" class="brand" aria-label="아이스크림을 지켜라! 현황">
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3v26M5 9l22 14M5 23 27 9M12 5l4 4 4-4M12 27l4-4 4 4M5 14l5-2-1-5M27 18l-5 2 1 5M5 18l5 2-1 5M27 14l-5-2 1-5"/></svg>
-      <span>아이스크림을<br><b>지켜라!</b></span>
+      <span>아이스크림을 지켜라!</span>
     </a>
-    <p class="sidebar-copy">지금의 냉기,<br>밤사이의 기록.</p>
+    <p class="nav-label">메뉴</p>
     <nav aria-label="주요 화면">
-      <a href="#dashboard" data-nav="dashboard"><span>▦</span> 매장 전체</a>
-      <a href="#select-home" data-nav="home"><span>◉</span> 냉동고 현황</a>
-      <a href="#select-history" data-nav="history"><span>≡</span> 지난 기록</a>
-      <a href="#select-settings" data-nav="settings"><span>⚙</span> 설정</a>
+      <a href="#dashboard" data-nav="dashboard">매장 전체</a>
+      <a href="#select-home" data-nav="home">냉동고 현황</a>
+      <a href="#select-history" data-nav="history">지난 기록</a>
+      <a href="#select-settings" data-nav="settings">설정</a>
     </nav>
-    <div class="sidebar-bottom"><p>문이 닫힌 뒤에도<br>온도를 함께 확인하세요.</p></div>
   </aside>
 
   <div class="workspace">
     <header class="topbar">
-      <a class="mobile-brand" href="#dashboard">❄ 아이스크림을 지켜라!</a>
+      <a class="mobile-brand" href="#dashboard"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3v26M5 9l22 14M5 23 27 9M12 5l4 4 4-4M12 27l4-4 4 4M5 14l5-2-1-5M27 18l-5 2 1 5M5 18l5 2-1 5M27 14l-5-2 1-5"/></svg><span>아이스크림을 지켜라!</span></a>
       <span class="desktop-heading">냉동고 관리</span>
-      <div class="topbar-actions"><details class="account-menu"><summary aria-label="계정 및 메뉴 열기"><span class="account-avatar" aria-hidden="true">●</span><span class="account-name" id="account-name">내 계정</span><span class="account-chevron" aria-hidden="true">⌄</span></summary><div class="account-popover"><div class="account-menu-label">내 계정 <strong id="account-menu-name"></strong></div><nav class="mobile-menu-nav" aria-label="모바일 메뉴"><a href="#dashboard">매장 전체</a><a href="#select-home">냉동고 현황</a><a href="#select-history">지난 기록</a><a href="#select-settings">냉동고 설정</a></nav><button id="logout" type="button">로그아웃</button></div></details></div>
+      <div class="topbar-actions"><details class="account-menu"><summary aria-label="계정 및 메뉴 열기"><span class="account-avatar" id="account-avatar" aria-hidden="true"></span><span class="account-name" id="account-name">내 계정</span><span class="account-chevron" aria-hidden="true">⌄</span></summary><div class="account-popover"><div class="account-menu-label">내 계정 <strong id="account-menu-name"></strong></div><nav class="mobile-menu-nav" aria-label="모바일 메뉴"><a href="#dashboard">매장 전체</a><a href="#select-home">냉동고 현황</a><a href="#select-history">지난 기록</a><a href="#select-settings">냉동고 설정</a></nav><button id="logout" type="button">로그아웃</button></div></details></div>
     </header>
 
     <main>

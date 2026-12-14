@@ -69,10 +69,8 @@ function renderDeviceSelection(target) {
   }
   const store = state.overview.stores.find(item => item.id === device.store_id);
   const link = el('a', 'selection-card'); link.href = `#${target}`;
-  const icon = el('span', 'selection-icon', '❄'); icon.setAttribute('aria-hidden', 'true');
   const body = el('span', 'selection-copy'); body.append(el('span', 'selection-store', store?.name || '매장'), el('strong', '', device.name), el('span', 'selection-action', action));
-  const arrow = el('span', 'selection-arrow', '›'); arrow.setAttribute('aria-hidden', 'true');
-  link.append(icon, body, arrow); list.append(link);
+  link.append(body); list.append(link);
 }
 
 function render() {
@@ -372,7 +370,7 @@ $('account-form').onsubmit = async e => {
 $('logout').onclick = async () => { try { await request('/api/logout', {}); state.user=null; state.overview=null; state.data=null; state.formLoaded=false; setAccountMode('login'); showAccount(); } catch(err) { toast(err.message); } };
 async function start() {
   try { const session=await request('/api/session'); state.user=session.user; if (!state.user) { showAccount(); return; }
-    state.overview=await request('/api/overview'); $('account-name').textContent=state.user.username; $('account-menu-name').textContent=state.user.username; showApp(); renderStores(); route(); refresh();
+    state.overview=await request('/api/overview'); $('account-name').textContent=state.user.username; $('account-avatar').textContent=state.user.username.slice(0,1).toUpperCase(); $('account-menu-name').textContent=state.user.username; showApp(); renderStores(); route(); refresh();
   } catch(err) { showAccount(); $('account-error').textContent='서버에 연결할 수 없어요. 다시 시도해주세요.'; }
 }
 function renderStores() {
