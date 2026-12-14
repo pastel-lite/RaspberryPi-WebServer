@@ -64,3 +64,29 @@ dialog{width:min(670px,calc(100% - 32px));max-height:90dvh;overflow-y:auto;overs
 @media(max-width:1060px) and (min-width:761px){.sidebar{width:205px;padding:28px 12px}.workspace{margin-left:205px}.brand{font-size:14px;gap:8px}.brand svg{width:28px;height:28px}.topbar{padding:0 28px}}
 @media(max-width:760px){.workspace{margin-left:0}.topbar{height:68px;padding:0 22px}.mobile-brand{display:flex;align-items:center;gap:8px;white-space:nowrap}.mobile-brand svg{width:26px;height:26px;flex:none;fill:none;stroke:var(--blue);stroke-width:1.8}.account-menu summary{padding:6px 8px;gap:7px}.account-avatar{width:30px;height:30px}.selection-card{min-height:136px}}
 @media(max-width:370px){.topbar{padding:0 15px}.mobile-brand{font-size:14px}.mobile-brand svg{width:23px;height:23px}}
+
+/* Brand foundations: keep these roles aligned with the Figma foundation sheet. */
+:root{--sidebar:#e9eff0;--soft:#e9f0f1;--warning:#f8d6a7;--error:#a04436;--radius-control:8px;--radius-card:12px;--space-1:8px;--space-2:16px;--space-3:24px;--space-4:32px}
+body{font-family:var(--font);color:var(--ink);background:var(--bg)}
+h1{font-size:32px;font-weight:600;line-height:1.35}h2{font-size:24px;font-weight:600;line-height:1.4}h3{font-size:18px;font-weight:600;line-height:1.45}
+.sidebar{background:var(--sidebar)}
+.account-card,.store-card,.entry-form,.settings-form,.selection-card,.selection-empty,.store-empty,.record-sheet,.push-settings,dialog{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius-card)}
+.freezer-panel{border-radius:var(--radius-card)}
+.alert-banner{border-radius:var(--radius-control);background:var(--warning)}
+.primary-button,.small-action,.secondary-button,.store-manage,.selection-add,.filter-row button,.back-link,.account-menu summary,.account-popover,.device-link{border-radius:var(--radius-control)}
+.primary-button{min-height:48px;background:var(--deep);color:var(--paper);font-weight:600}
+.small-action,.secondary-button,.selection-add{min-height:44px;border:1px solid var(--line);background:var(--paper);color:var(--blue);font-weight:500}
+.store-manage{min-height:44px;background:var(--soft);color:var(--blue);font-weight:500}
+.primary-button:not(:disabled):hover{background:#344a89}
+.small-action:hover,.secondary-button:hover,.selection-add:hover,.store-manage:hover{background:var(--soft)}
+.account-card input,.entry-form input,.entry-form select,.manage-form input,.manage-form select,.settings-form>input,.delay-field input{border:1px solid var(--line);border-radius:var(--radius-control);background:var(--paper);min-height:48px}
+.range-field{background:var(--soft);border-radius:var(--radius-control)}
+.field-error,.settings-form #form-message{color:var(--error)}
+.account-menu summary{border-color:var(--line);background:var(--paper)}
+.device-link{background:var(--soft)}
+.selection-card:hover{border-color:#8caac5}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #467be0;outline-offset:3px}
+@media(max-width:760px){h1{font-size:28px}h2{font-size:22px}.hero-copy h2{font-size:26px}.account-intro h1{font-size:34px}}
+@media(max-width:370px){.hero-copy h2{font-size:23px}}
+:root{--font-number:'Barlow Condensed','Arial Narrow',sans-serif}
+.temperature>span:first-child,.event-time,.history-summary b,.range-values input,.timeline time{font-family:var(--font-number)}
