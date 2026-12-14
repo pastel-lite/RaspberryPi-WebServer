@@ -496,7 +496,8 @@ def handler(app):
                         raise
                     if path == "/api/login":
                         with app.login_lock: app.login_failures.pop(address, None)
-                    self.json_response(200, result, f"session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800")
+                    secure = "; Secure" if self.client_address[0] in ("127.0.0.1", "::1") and self.headers.get("X-Forwarded-Proto", "").lower() == "https" else ""
+                    self.json_response(200, result, f"session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800{secure}")
                 elif path == "/api/logout":
                     if user:
                         cookie = SimpleCookie(); cookie.load(self.headers.get("Cookie", ""))
