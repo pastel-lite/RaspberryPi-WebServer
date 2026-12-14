@@ -1,0 +1,15 @@
+[Unit]
+Description=Ice cream freezer monitoring web server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/RaspberryPi-WebServer/icecream-web
+ExecStart=/home/ubuntu/RaspberryPi-WebServer/icecream-web/.venv/bin/python /home/ubuntu/RaspberryPi-WebServer/icecream-web/app.py --live --host 0.0.0.0 --port 5001 --door-gpio 17 --push
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

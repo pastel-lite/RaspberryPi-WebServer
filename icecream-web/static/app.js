@@ -12,7 +12,7 @@ function toast(message) { $('toast').textContent = message; $('toast').hidden = 
 async function request(path = '/api/status', body) {
   const response = await fetch(path, {method: body ? 'POST' : 'GET', headers: body ? {'Content-Type': 'application/json'} : {}, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(7000)});
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || '요청을 처리하지 못했어요');
+  if (!response.ok) { const error = new Error(data.error || '요청을 처리하지 못했어요'); error.status = response.status; throw error; }
   return data;
 }
 async function refresh() {
@@ -22,6 +22,7 @@ async function refresh() {
     state.data = await request(); state.lost = false;
     $('server-error').hidden = true; render();
   } catch (error) {
+    if (error.status === 401) { state.user=null; state.overview=null; state.data=null; state.formLoaded=false; setAccountMode('login'); showAccount(); $('account-error').textContent='로그인 시간이 만료됐어요. 다시 로그인해주세요.'; return; }
     state.lost = true; $('server-error').hidden = false;
     if (state.data) render();
     else { $('door-state').textContent = '서버 연결을 확인해주세요'; $('connection').textContent = '연결 끊김'; $('connection').className = 'connection offline'; }
@@ -43,6 +44,7 @@ function route() {
   let selected = selection ? 'select' : (['dashboard', 'home', 'history', 'settings'].includes(hash) ? hash : 'dashboard');
   if (!state.overview?.device && ['home', 'history', 'settings'].includes(selected)) { selected = 'select'; location.hash = `select-${hash}`; }
   if (selected === 'select') renderDeviceSelection(selection?.[1] || 'home');
+  if (selected === 'settings' && state.user && state.overview?.device) updatePushUI();
   for (const page of document.querySelectorAll('.page')) page.hidden = page.id !== selected;
   const active = selection ? selection[1] : selected;
   for (const link of document.querySelectorAll('[data-nav]')) {
@@ -83,10 +85,13 @@ function render() {
   $('connection').textContent = online ? (live ? '수신 중' : '예시 연결됨') : '연결 확인 필요';
   $('connection').className = `connection${online ? '' : ' offline'}`;
   $('temperature').textContent = data.temperature === null ? '—' : data.temperature.toFixed(1).replace('-', '−');
-  $('temperature-caption').textContent = online ? '현재 온도' : '마지막 측정 온도';
+  $('temperature-caption').textContent = online && !data.error ? '현재 온도' : '마지막 측정 온도';
   if (!online) {
     $('door-state').textContent = '센서 연결이 필요해요';
     $('hero-description').textContent = data.error || '새로운 측정값을 기다리고 있어요.';
+  } else if (data.error) {
+    $('door-state').textContent = '새 온도 측정을 기다리고 있어요';
+    $('hero-description').textContent = '표시된 값은 마지막 측정값이에요.';
   } else if (data.door === null) {
     $('door-state').textContent = outside ? '온도를 확인해주세요' : '온도는 정상 범위예요';
     $('hero-description').textContent = '문 상태는 센서 연결 후 확인할 수 있어요.';
@@ -297,7 +302,7 @@ for (const side of ['min', 'max']) {
   $(`${side}-temp`).addEventListener('input', event => $(`${side}-range`).value = event.target.value);
 }
 $('settings-form').addEventListener('submit', async event => {
-  event.preventDefault(); if (state.busy) return;
+  event.preventDefault(); if (state.busy) { $('form-message').textContent = '측정값을 확인 중이에요. 잠시 후 다시 저장해주세요.'; return; }
   const form = new FormData(event.target);
   const data = Object.fromEntries(form.entries());
   if (Number(data.min_temp) >= Number(data.max_temp)) { $('form-message').textContent = '최저 온도는 최고 온도보다 낮아야 해요.'; return; }
@@ -306,7 +311,7 @@ $('settings-form').addEventListener('submit', async event => {
   try {
     state.data = await request('/api/settings', data); state.lost = false;
     $('form-message').textContent = '저장했어요. 새로고침해도 유지돼요.';
-    state.formLoaded = false; render(); toast('설정을 저장했어요');
+    state.formLoaded = false; if (state.overview?.device) state.overview.device.name = state.data.settings.name; renderStores(); render(); toast('설정을 저장했어요');
   } catch (error) { $('form-message').textContent = error.message; }
   finally { state.busy = false; submit.disabled = false; }
 });
@@ -374,7 +379,7 @@ function renderStores() {
   const list=$('store-list'); list.replaceChildren(); const data=state.overview;
   if (!data.stores.length) { const empty=el('div','empty-state store-empty'); empty.append(el('h2','','아직 등록된 매장이 없어요'),el('p','','매장을 추가하고 냉동고를 등록해보세요.')); list.append(empty); return; }
   for (const store of data.stores) {
-    const card=el('article','store-card'); const head=el('div','store-card-head'); const titleBox=el('div'); titleBox.append(el('p','date-label','매장'),el('h2','',store.name)); head.append(titleBox); card.append(head);
+    const card=el('article','store-card'); const head=el('div','store-card-head'); const titleBox=el('div'); titleBox.append(el('p','date-label','매장'),el('h2','',store.name)); head.append(titleBox); const manage=el('button','store-manage','관리'); manage.type='button'; manage.setAttribute('aria-label', `${store.name} 관리`); manage.onclick=()=>openStoreManage(store); head.append(manage); card.append(head);
     if (data.device?.store_id===store.id) { const link=el('a','device-link'); link.href='#home'; const text=el('div'); text.append(el('strong','',data.device.name),el('p','','냉동고 현황 보기')); link.append(text,el('span','','›')); card.append(link); }
     else { const msg=el('p','store-hint','등록된 냉동고가 없어요.'); card.append(msg);
       if (data.device_available) { const b=el('button','secondary-button','냉동고 등록'); b.type='button'; b.onclick=()=>openDevice(store.id); card.append(b); }
@@ -387,7 +392,38 @@ $('show-store-form').onclick=()=>{ $('store-form').hidden=false; $('store-name')
 $('cancel-store').onclick=()=>{ $('store-form').hidden=true; };
 $('cancel-device').onclick=()=>{ $('device-form').hidden=true; };
 $('store-form').onsubmit=async e=>{ e.preventDefault(); const f=e.currentTarget, name=f.elements.name, error=f.querySelector('.field-error'); error.textContent=''; if (!name.value.trim()) { error.textContent='매장 이름을 입력해주세요.'; name.focus(); return; } const b=f.querySelector('[type=submit]'); b.disabled=true; try { state.overview=await request('/api/stores',{name:name.value}); f.reset(); f.hidden=true; renderStores(); toast('매장을 추가했어요'); } catch(err){ error.textContent=err.message; } finally{ b.disabled=false; } };
-$('device-form').onsubmit=async e=>{ e.preventDefault(); const f=e.currentTarget, name=f.elements.name, error=f.querySelector('.field-error'); error.textContent=''; if (!name.value.trim()) {error.textContent='냉동고 이름을 입력해주세요.'; name.focus(); return;} const b=f.querySelector('[type=submit]'); b.disabled=true; try { state.overview=await request('/api/device',{name:name.value,store_id:Number(f.elements.namedItem('store_id').value)}); f.reset(); f.hidden=true; renderStores(); location.hash='home'; await refresh(); } catch(err){error.textContent=err.message;} finally{b.disabled=false;} };
+$('device-form').onsubmit=async e=>{ e.preventDefault(); const f=e.currentTarget, name=f.elements.name, error=f.querySelector('.field-error'); error.textContent=''; if (!name.value.trim()) {error.textContent='냉동고 이름을 입력해주세요.'; name.focus(); return;} const b=f.querySelector('[type=submit]'); b.disabled=true; try { state.overview=await request('/api/device',{name:name.value,store_id:Number(f.elements.namedItem('store_id').value),pairing_code:f.elements.namedItem('pairing_code').value.trim()}); f.reset(); f.hidden=true; renderStores(); location.hash='home'; await refresh(); } catch(err){error.textContent=err.message;} finally{b.disabled=false;} };
 
 document.addEventListener('click', event => { const menu = document.querySelector('.account-menu'); if (!menu.contains(event.target)) menu.open = false; });
 document.addEventListener('keydown', event => { if (event.key === 'Escape') { const menu = document.querySelector('.account-menu'); if (menu.open) { menu.open = false; menu.querySelector('summary').focus(); } } });
+
+let managingStore = null;
+function openStoreManage(store) {
+  managingStore=store; $('store-edit-name').value=store.name; $('store-dialog-error').textContent='';
+  const owns=state.overview.device?.store_id===store.id, choices=state.overview.stores.filter(item=>item.id!==store.id);
+  $('move-device-area').hidden=!(owns && choices.length); $('move-device-store').replaceChildren();
+  for (const item of choices) { const option=el('option','',item.name); option.value=item.id; $('move-device-store').append(option); }
+  $('delete-store').disabled=owns; $('delete-store').textContent=owns ? '냉동고가 등록된 매장은 삭제할 수 없어요' : '매장 삭제';
+  $('store-dialog').showModal(); $('store-edit-name').focus();
+}
+$('store-dialog-close').onclick=()=>$('store-dialog').close();
+$('store-edit-form').onsubmit=async e=>{ e.preventDefault(); const name=$('store-edit-name').value.trim(), error=$('store-dialog-error'); if(!name){error.textContent='매장 이름을 입력해주세요.'; $('store-edit-name').focus(); return;} try {state.overview=await request('/api/store/rename',{store_id:managingStore.id,name}); renderStores(); $('store-dialog').close(); toast('매장 이름을 변경했어요');} catch(err){error.textContent=err.message;} };
+$('delete-store').onclick=async()=>{ if(!confirm('이 매장을 삭제할까요?')) return; try {state.overview=await request('/api/store/delete',{store_id:managingStore.id}); renderStores(); $('store-dialog').close(); toast('매장을 삭제했어요');} catch(err){$('store-dialog-error').textContent=err.message;} };
+$('move-device').onclick=async()=>{ try {state.overview=await request('/api/device/move',{store_id:Number($('move-device-store').value)}); renderStores(); $('store-dialog').close(); toast('냉동고를 이동했어요');} catch(err){$('store-dialog-error').textContent=err.message;} };
+
+let pushKey = null;
+function decodePushKey(value) { const raw=atob((value+'='.repeat((4-value.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/')); return Uint8Array.from(raw,c=>c.charCodeAt(0)); }
+async function pushRegistration() { return navigator.serviceWorker.register('/sw.js'); }
+async function updatePushUI() {
+  const status=$('push-status'); for (const id of ['push-enable','push-test','push-disable']) $(id).hidden=true;
+  if (!window.isSecureContext || !('serviceWorker' in navigator) || !('PushManager' in window)) { status.textContent='알림을 사용하려면 안드로이드 Chrome에서 안전한 HTTPS 주소로 접속해주세요.'; return; }
+  try { const info=await request('/api/push/key'); if(!info.enabled){status.textContent='알림 서버 연결을 준비하고 있어요.'; return;} pushKey=info.public_key;
+    const registration=await pushRegistration(), sub=await registration.pushManager.getSubscription();
+    if(Notification.permission==='denied'){status.textContent='브라우저에서 알림이 차단되어 있어요. 사이트 권한에서 알림을 허용해주세요.'; return;}
+    if(sub){status.textContent='이 기기의 브라우저 알림이 켜져 있어요. 시험 알림으로 수신을 확인하세요.'; $('push-test').hidden=false; $('push-disable').hidden=false;}
+    else {status.textContent='이 기기에서는 아직 알림을 받지 않아요.'; $('push-enable').hidden=false;}
+  } catch(err){status.textContent='알림 설정을 불러오지 못했어요. 다시 시도해주세요.';}
+}
+$('push-enable').onclick=async()=>{ try { const permission=await Notification.requestPermission(); if(permission!=='granted') throw new Error('알림 권한이 허용되지 않았어요.'); const reg=await pushRegistration(); const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:decodePushKey(pushKey)}); await request('/api/push/subscribe',{subscription:sub.toJSON()}); await updatePushUI(); toast('알림을 등록했어요. 시험 알림을 확인해주세요.'); } catch(err){$('push-status').textContent=err.message || '알림을 등록하지 못했어요.';} };
+$('push-test').onclick=async()=>{try{const reg=await pushRegistration(),sub=await reg.pushManager.getSubscription(); if(!sub) throw new Error('알림을 먼저 켜주세요.'); await request('/api/push/test',{endpoint:sub.endpoint}); $('push-status').textContent='시험 알림 전송을 요청했어요. 잠시 후 휴대폰에서 수신 여부를 확인해주세요.';}catch(err){$('push-status').textContent=err.message;}};
+$('push-disable').onclick=async()=>{try{const reg=await pushRegistration(),sub=await reg.pushManager.getSubscription(); if(sub){await request('/api/push/unsubscribe',{endpoint:sub.endpoint}); await sub.unsubscribe();} await updatePushUI(); toast('이 기기의 알림을 껐어요');}catch(err){$('push-status').textContent=err.message;}};

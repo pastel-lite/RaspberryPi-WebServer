@@ -3,6 +3,9 @@ import argparse
 import hashlib
 import hmac
 import secrets
+import subprocess
+import os
+import logging
 from http.cookies import SimpleCookie
 import json
 import math
@@ -23,11 +26,21 @@ DEFAULTS = {"name": "매장 냉동고 01", "min_temp": -22, "max_temp": -15,
 
 
 class Freezer:
-    def __init__(self, database, live=False, sensor_root=None):
+    def __init__(self, database, live=False, sensor_root=None, door_gpio=None, push_enabled=False):
         self.database = Path(database)
         self.database.parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
+        self.login_lock = threading.Lock()
+        self.login_failures = {}
         self.sensor_root = Path(sensor_root or "/sys/bus/w1/devices")
+        self.door_gpio = door_gpio
+        self.pairing_file = self.database.parent / "pairing-code"
+        if not self.pairing_file.exists():
+            try:
+                fd = os.open(str(self.pairing_file), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w") as f: f.write(secrets.token_urlsafe(18))
+            except FileExistsError:
+                pass
         self.mode = "live" if live else "demo"
         self.scenario = "normal"
         self.error = None
@@ -36,6 +49,7 @@ class Freezer:
         self.door = None
         self.conditions = {}
         self.stop = threading.Event()
+        self.push = None
         with self.db() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY, body TEXT NOT NULL);
@@ -48,6 +62,7 @@ class Freezer:
                   started REAL NOT NULL, alerted REAL NOT NULL, acknowledged REAL, resolved REAL);
             """)
             db.executescript("""
+                CREATE TABLE IF NOT EXISTS pending_conditions (source TEXT NOT NULL, kind TEXT NOT NULL, started REAL NOT NULL, last_seen REAL NOT NULL, PRIMARY KEY(source,kind));
                 CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, password_hash TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS stores (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL);
@@ -59,8 +74,15 @@ class Freezer:
             row = db.execute("SELECT body FROM settings WHERE id=1").fetchone()
             self.settings = {**DEFAULTS, **(json.loads(row[0]) if row else {})}
             db.execute("INSERT OR IGNORE INTO settings VALUES (1,?)", (json.dumps(self.settings),))
+        if push_enabled:
+            from push_service import PushService
+            self.push = PushService(self)
         self.seed_demo()
         self.restore_latest()
+        with self.db() as db:
+            for row in db.execute("SELECT kind,started,last_seen FROM pending_conditions WHERE source=?", (self.mode,)):
+                if 0 <= time.time() - row["last_seen"] <= self.settings["stale_after"]:
+                    self.conditions[row["kind"]] = row["started"]
         self.sample()
 
     @contextmanager
@@ -111,10 +133,18 @@ class Freezer:
             raise ValueError("센서 측정 범위를 벗어났어요")
         return value
 
+    def read_door(self):
+        if self.door_gpio is None: return None
+        try:
+            result = subprocess.run(["sudo", "-n", "gpioget", "-B", "pull-up", "gpiochip0", str(self.door_gpio)], capture_output=True, text=True, timeout=2, check=True)
+            return {"0": "closed", "1": "open"}.get(result.stdout.strip())
+        except (OSError, subprocess.SubprocessError):
+            return None
+
     def sample(self):
         with self.lock:
             now = time.time()
-            self.door = None if self.mode == "live" else ("open" if self.scenario == "door" else "closed")
+            self.door = self.read_door() if self.mode == "live" else ("open" if self.scenario == "door" else "closed")
             try:
                 if self.mode == "live":
                     value = self.read_sensor()
@@ -128,16 +158,18 @@ class Freezer:
             except (OSError, ValueError) as error:
                 value = None
                 self.error = str(error)
-                self.door = None
             self.last_sample = now
             with self.db() as db:
                 db.execute("INSERT INTO readings(source,at,temperature,door) VALUES(?,?,?,?)", (self.mode, now, value, self.door))
                 # 데이터 누락을 정상 복귀로 처리하지 않는다.
+                active = {}
                 if value is None:
-                    self.conditions.clear()
-                    return
-                active = {"temperature": value < self.settings["min_temp"] or value >= self.settings["max_temp"]}
-                if self.door is not None:
+                    self.conditions.pop("temperature", None)
+                else:
+                    active["temperature"] = value < self.settings["min_temp"] or value >= self.settings["max_temp"]
+                if self.door is None:
+                    self.conditions.pop("door", None)
+                else:
                     active["door"] = self.door == "open"
                 for kind, condition in active.items():
                     if condition:
@@ -145,19 +177,27 @@ class Freezer:
                         delay = self.settings["door_delay" if kind == "door" else "temp_delay"]
                         existing = db.execute("SELECT id FROM events WHERE source=? AND kind=? AND resolved IS NULL", (self.mode, kind)).fetchone()
                         if now-started >= delay and not existing:
-                            db.execute("INSERT INTO events(source,kind,started,alerted,settings_snapshot) VALUES(?,?,?,?,?)", (self.mode, kind, started, now, json.dumps(self.settings)))
+                            event_id = db.execute("INSERT INTO events(source,kind,started,alerted,settings_snapshot) VALUES(?,?,?,?,?)", (self.mode, kind, started, now, json.dumps(self.settings))).lastrowid
+                            if self.push: self.push.enqueue_event(db, event_id, kind)
                     else:
                         self.conditions.pop(kind, None)
                         db.execute("UPDATE events SET resolved=? WHERE source=? AND kind=? AND resolved IS NULL", (now, self.mode, kind))
+                db.execute("DELETE FROM pending_conditions WHERE source=?", (self.mode,))
+                for kind, started in self.conditions.items():
+                    db.execute("INSERT INTO pending_conditions VALUES(?,?,?,?)", (self.mode, kind, started, now))
 
     def run(self):
         while not self.stop.wait(2):
-            self.sample()
+            try:
+                self.sample()
+            except Exception:
+                logging.exception("센서 측정 또는 기록 저장 실패; 다시 시도합니다")
+                self.error = "측정값을 저장하거나 읽을 수 없어요"
 
     def status(self):
         with self.lock, self.db() as db:
-            online = self.error is None and self.last_good is not None and time.time()-self.last_good["at"] <= self.settings["stale_after"]
-            events = [dict(row) for row in db.execute("SELECT * FROM events WHERE source=? AND alerted>=? ORDER BY alerted DESC LIMIT 100", (self.mode, time.time()-86400))]
+            online = self.last_good is not None and time.time()-self.last_good["at"] <= self.settings["stale_after"]
+            events = [dict(row) for row in db.execute("SELECT * FROM events WHERE source=? AND alerted>=? ORDER BY alerted DESC", (self.mode, time.time()-86400))]
             # 하루가 지난 경고도 아직 진행 중이면 현황에 유지한다.
             known = {event["id"] for event in events}
             for row in db.execute("SELECT * FROM events WHERE source=? AND resolved IS NULL ORDER BY alerted DESC", (self.mode,)):
@@ -167,7 +207,7 @@ class Freezer:
             return {"mode": self.mode, "scenario": self.scenario, "online": online,
                     "temperature": self.last_good["temperature"] if self.last_good else None,
                     "received_at": self.last_good["at"] if self.last_good else None,
-                    "door": self.door if online else None, "error": self.error,
+                    "door": self.door, "error": self.error,
                     "settings": self.settings, "events": events, "history": history,
                     "now": time.time()}
 
@@ -256,8 +296,9 @@ class Freezer:
                 with self.db() as db:
                     db.execute("UPDATE settings SET body=? WHERE id=1", (json.dumps(new),))
                     db.execute("UPDATE devices SET name=? WHERE id=1", (new["name"],))
+                if new["min_temp"] != self.settings["min_temp"] or new["max_temp"] != self.settings["max_temp"]:
+                    self.conditions.pop("temperature", None)
                 self.settings = new
-                self.conditions.clear()
             elif path == "/api/mode":
                 mode = data.get("mode")
                 if mode not in ("live", "demo"):
@@ -322,11 +363,29 @@ class Freezer:
                 name = data.get("name", "")
                 if not isinstance(name,str) or not 1 <= len(name.strip()) <= 40: raise ValueError("매장 이름은 1~40자로 입력해주세요")
                 db.execute("INSERT INTO stores(user_id,name) VALUES(?,?)",(user_id,name.strip()))
+            elif path in ("/api/store/rename", "/api/store/delete"):
+                store = data.get("store_id")
+                if not db.execute("SELECT 1 FROM stores WHERE id=? AND user_id=?", (store, user_id)).fetchone(): raise ValueError("매장을 찾을 수 없어요")
+                if path.endswith("rename"):
+                    name = data.get("name", "")
+                    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 40: raise ValueError("매장 이름은 1~40자로 입력해주세요")
+                    db.execute("UPDATE stores SET name=? WHERE id=? AND user_id=?", (name.strip(), store, user_id))
+                else:
+                    if db.execute("SELECT 1 FROM devices WHERE store_id=?", (store,)).fetchone(): raise ValueError("냉동고가 등록된 매장은 삭제할 수 없어요")
+                    db.execute("DELETE FROM stores WHERE id=? AND user_id=?", (store, user_id))
+            elif path == "/api/device/move":
+                store = data.get("store_id")
+                if not db.execute("SELECT 1 FROM stores WHERE id=? AND user_id=?", (store, user_id)).fetchone(): raise ValueError("매장을 선택해주세요")
+                if not db.execute("SELECT 1 FROM devices WHERE id=1 AND user_id=?", (user_id,)).fetchone(): raise ValueError("냉동고를 찾을 수 없어요")
+                db.execute("UPDATE devices SET store_id=? WHERE id=1 AND user_id=?", (store, user_id))
             elif path == "/api/device":
                 name, store = data.get("name", ""), data.get("store_id")
                 if not isinstance(name,str) or not 1 <= len(name.strip()) <= 40: raise ValueError("냉동고 이름은 1~40자로 입력해주세요")
                 if not db.execute("SELECT 1 FROM stores WHERE id=? AND user_id=?",(store,user_id)).fetchone(): raise ValueError("매장을 선택해주세요")
                 if db.execute("SELECT 1 FROM devices WHERE id=1").fetchone(): raise ValueError("이 장비는 이미 등록되어 있어요")
+                code = data.get("pairing_code", "")
+                if not isinstance(code, str) or not hmac.compare_digest(code, self.pairing_file.read_text().strip()):
+                    raise ValueError("장비 등록 코드를 확인해주세요")
                 db.execute("INSERT INTO devices VALUES(1,?,?,?)",(user_id,store,name.strip()))
                 self.settings["name"] = name.strip()
                 db.execute("UPDATE settings SET body=? WHERE id=1", (json.dumps(self.settings),))
@@ -379,6 +438,9 @@ def handler(app):
             if path.startswith("/api/") and not app.overview(user["id"])["device"]:
                 self.json_response(403, {"error": "냉동고를 먼저 등록해주세요"})
                 return
+            if path == "/api/push/key":
+                self.json_response(200, {"enabled": app.push is not None, "public_key": app.push.public_key if app.push else None})
+                return
             if path == "/api/status":
                 self.json_response(200, app.status())
                 return
@@ -389,7 +451,7 @@ def handler(app):
                 except KeyError as error:
                     self.json_response(404, {"error": error.args[0]})
                 return
-            files = {"/": "index.html", "/index.html": "index.html", "/style.css": "style.css", "/app.js": "app.js"}
+            files = {"/": "index.html", "/index.html": "index.html", "/style.css": "style.css", "/app.js": "app.js", "/sw.js": "sw.js"}
             if path not in files:
                 self.send_error(404)
                 return
@@ -418,7 +480,22 @@ def handler(app):
                 path = urlparse(self.path).path
                 user = self.current_user()
                 if path in ("/api/signup", "/api/login"):
-                    result, token = app.account(path, data)
+                    address = self.client_address[0]
+                    if path == "/api/login":
+                        with app.login_lock:
+                            failures = [t for t in app.login_failures.get(address, []) if t > time.time()-300]
+                            app.login_failures[address] = failures
+                            if len(failures) >= 5:
+                                self.json_response(429, {"error": "로그인 시도가 많아요. 잠시 후 다시 시도해주세요"})
+                                return
+                    try:
+                        result, token = app.account(path, data)
+                    except ValueError:
+                        if path == "/api/login":
+                            with app.login_lock: app.login_failures.setdefault(address, []).append(time.time())
+                        raise
+                    if path == "/api/login":
+                        with app.login_lock: app.login_failures.pop(address, None)
                     self.json_response(200, result, f"session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800")
                 elif path == "/api/logout":
                     if user:
@@ -428,11 +505,17 @@ def handler(app):
                     self.json_response(200, {}, "session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0")
                 elif not user:
                     self.json_response(401, {"error": "로그인이 필요해요"})
-                elif path in ("/api/stores", "/api/device"):
+                elif path in ("/api/stores", "/api/device", "/api/device/move", "/api/store/rename", "/api/store/delete"):
                     app.account(path, data, user["id"])
                     self.json_response(200, app.overview(user["id"]))
                 elif not app.overview(user["id"])["device"]:
                     self.json_response(403, {"error": "냉동고를 먼저 등록해주세요"})
+                elif path in ("/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test"):
+                    if not app.push: raise ValueError("푸시 알림 서버가 아직 설정되지 않았어요")
+                    if path.endswith("subscribe") and not path.endswith("unsubscribe"): app.push.subscribe(user["id"], data.get("subscription"))
+                    elif path.endswith("unsubscribe"): app.push.unsubscribe(user["id"], data.get("endpoint", ""))
+                    else: app.push.enqueue_test(user["id"], data.get("endpoint", ""))
+                    self.json_response(200, {"ok": True})
                 else:
                     self.json_response(200, app.update(path, data))
             except (ValueError, TypeError) as error:
@@ -447,8 +530,14 @@ def main():
     parser.add_argument("--port", type=int, default=8088)
     parser.add_argument("--live", action="store_true", help="실제 DS18B20 사용 (기본: 예시 데이터)")
     parser.add_argument("--database", default=str(ROOT / "data" / "icecream.db"))
+    parser.add_argument("--door-gpio", type=int, help="문 센서 GPIO 번호 (BCM)")
+    parser.add_argument("--push", action="store_true", help="Web Push 알림 활성화 (추가 패키지 필요)")
     args = parser.parse_args()
-    app = Freezer(args.database, live=args.live)
+    app = Freezer(args.database, live=args.live, door_gpio=args.door_gpio, push_enabled=args.push)
+    push_worker = None
+    if app.push:
+        push_worker = threading.Thread(target=app.push.run, daemon=True)
+        push_worker.start()
     worker = threading.Thread(target=app.run, daemon=True)
     worker.start()
     server = ThreadingHTTPServer((args.host, args.port), handler(app))
@@ -461,6 +550,7 @@ def main():
         app.stop.set()
         server.server_close()
         worker.join(timeout=3)
+        if push_worker: push_worker.join(timeout=12)
 
 
 if __name__ == "__main__":
