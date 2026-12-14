@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>아이스크림을 지켜라! · 냉동고 관리</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff4f7;color:#172e40;font:16px/1.5 Inter,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}header,main{max-width:1120px;margin:auto;padding:24px}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #cbd8dd}strong{font-size:19px}.logo{display:inline-grid;place-items:center;background:#134746;color:white;border-radius:12px;width:38px;height:38px;margin-right:10px}.chip{font-size:13px;background:#d3ebe5;color:#125548;padding:5px 12px;border-radius:99px;font-weight:700}h1{font-size:clamp(32px,5vw,54px);letter-spacing:-.06em;margin:0}h2{font-size:19px;margin:0 0 12px}p{margin:5px 0;color:#516674}nav,.actions{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}button,input{font:inherit}button{cursor:pointer;border:1px solid #c6d5d8;border-radius:9px;background:white;color:#213e49;padding:8px 15px}button:hover{border-color:#17736d}button[aria-current=true],button.primary{background:#174846;color:white}button:disabled{opacity:.55;cursor:default}.grid{display:grid;grid-template-columns:1.6fr 1fr;gap:16px}.card{padding:24px;border:1px solid #d5e0e2;background:white;border-radius:18px}.hero{color:#fff;background:#173f45}.hero p{color:#c3dddf}.metric{font-size:clamp(46px,6vw,72px);font-weight:650;letter-spacing:-.06em;font-variant-numeric:tabular-nums}.unit{font-size:24px;margin-left:4px}.door{font-size:36px;font-weight:700;margin:10px 0}.row{display:flex;justify-content:space-between;gap:12px;align-items:center}.span{grid-column:1/-1}.graph{width:100%;height:165px;display:block}small{color:#526a75}.alert{padding:12px 0;border-top:1px solid #dbe4e6}label{display:grid;gap:5px;margin:12px 0}input{max-width:270px;padding:8px;border:1px solid #a6babe;border-radius:6px}details{padding:10px 0;border-bottom:1px solid #dce6e7}summary{cursor:pointer}footer{margin:24px 0;font-size:13px;color:#59717a}[hidden]{display:none!important}@media(max-width:670px){main,header{padding:16px}.grid{grid-template-columns:1fr}.card{padding:18px}header strong{font-size:16px}.row{flex-wrap:wrap}.actions button{flex-grow:1}}
+@media(max-width:670px){
+ body{padding-bottom:calc(78px + env(safe-area-inset-bottom));font-family:"Noto Sans KR",Inter,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+ nav{position:fixed;z-index:2;inset:auto 0 0;margin:0;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:white;border-top:1px solid #cfdddc}
+ nav button{border:0;color:#47615f;font-weight:650}
+ nav button[aria-current=true]{background:#d4ebe5;color:#174846}
+ button,summary,input{min-height:44px}main>p{margin-bottom:16px}
+ #warningCard{grid-row:1}#warningCard[data-active=true]{background:#fff2dd;border-color:#edd3aa}
+ .actions{margin-bottom:0}input{max-width:none;width:100%}#form button{width:100%}
+}
+</style>
+<header><strong><span class="logo">❄</span>아이스크림을 지켜라!</strong><span class="chip">시뮬레이션</span></header>
+<main><h1 id="pageTitle">냉동고 관리</h1><p>매장 냉동고 01 · 샘플 센서 데이터</p>
+<nav aria-label="관리 화면"><button data-tab="dashboard" aria-current="true">대시보드</button><button data-tab="history">이벤트 이력</button><button data-tab="settings">설정</button></nav>
+<section id="dashboard" class="grid">
+<article class="card hero"><div class="row"><b id="tempLabel">현재 온도</b><span class="chip" id="connection"></span></div><span class="metric" id="temp"></span><span class="unit">°C</span><p id="received"></p></article>
+<article class="card"><h2>냉동고 문</h2><div class="door" id="door"></div><p id="recovery"></p></article>
+<article class="card span"><div class="row"><h2>온도 추이</h2><small>최근 30분 · 음영은 문 열림</small></div><canvas id="chart" class="graph" role="img" aria-label="최근 30분 온도 변화"></canvas></article>
+<article class="card" id="warningCard"><h2>진행 중인 경고</h2><div id="alerts" aria-live="polite"></div></article>
+<article class="card"><h2>시연 조작</h2><p>누를 때마다 샘플 시간이 1분 흐릅니다.</p><div class="actions"><button id="toggleDoor"></button><button id="step">1분 경과</button><button id="toggleLink"></button></div></article></section>
+<section id="history" class="card" hidden><h2>이벤트 이력</h2><p>항목을 펼치면 발생·확인·해제 시각을 볼 수 있습니다.</p><div id="events"></div></section>
+<section id="settings" class="card" hidden><h2>시연용 경고 기준</h2><form id="form"><label>온도 상한 (°C)<input name="maxTemp" type="number" value="-15" min="-30" max="0" step=".1" required></label><label>온도 초과 지속 시간 (분)<input name="hotLimit" type="number" min="1" max="30" value="2" required></label><label>문 열림 지속 시간 (분)<input name="openLimit" type="number" min="1" max="30" value="2" required></label><button class="primary">적용</button> <output id="saved"></output></form></section>
+<footer>시연 데이터와 설정은 새로고침하면 초기화됩니다.</footer></main>
+<script>
+const el=id=>document.getElementById(id);
+let minute=0,temperature=-18.4,opened=false,online=true,last=0,openCount=0,hotCount=0,stable=0,recoveryStart=null,recovery='관찰 대기';
+let limits={maxTemp:-15,hotLimit:2,openLimit:2};
+const points=Array.from({length:31},(_,i)=>({m:i-30,t:i===30?temperature:-18.4+Math.sin(i*.6)*.35,open:false}));
+const events=[],active=new Map();
+const time=m=>new Date(Date.UTC(2026,10,23,14,m)).toISOString().slice(11,16);
+function event(name){const e={name,start:minute,ack:null,end:null};events.unshift(e);return e}
+function alarm(name,condition){if(condition&&!active.has(name))active.set(name,event(name));if(!condition&&active.has(name)){active.get(name).end=minute;active.delete(name)}}
+function tick(action){
+ minute++;
+ if(action==='link'){online=!online;openCount=hotCount=stable=0;recoveryStart=null;recovery='판정 보류 · 관찰 데이터 단절'}
+ if(action==='door'){opened=!opened;event(opened?'문 열림':'문 닫힘');stable=0;recoveryStart=opened?null:minute;recovery=opened?'문 열림 · 회복 관찰 중단':'냉각 회복 관찰 중'}
+ alarm('센서 연결 끊김',!online);
+ if(online){last=minute;temperature=Math.round((opened?Math.min(-8,temperature+1.8):Math.max(-18.4,temperature-1.3))*10)/10;
+ openCount=opened?openCount+1:0;hotCount=temperature>limits.maxTemp?hotCount+1:0;
+ if(!opened||openCount>=limits.openLimit)alarm('문 열림 지속',opened);
+ if(temperature<=limits.maxTemp||hotCount>=limits.hotLimit)alarm('온도 상한 초과',temperature>limits.maxTemp);
+ if(recoveryStart!==null){stable=temperature<=limits.maxTemp?stable+1:0;if(stable>=2){recovery='정상 온도 2회 연속 확인';event('냉각 안정 확인');recoveryStart=null}else if(minute-recoveryStart>=5&&recovery!=='냉각 회복 지연'){recovery='냉각 회복 지연';event(recovery)}}
+ }
+ points.push({m:minute,t:online?temperature:null,open:online&&opened});points.shift();render()
+}
+function draw(){const canvas=el('chart'),w=canvas.clientWidth,h=165;if(!w)return;const ratio=devicePixelRatio||1;canvas.width=w*ratio;canvas.height=h*ratio;const c=canvas.getContext('2d');c.scale(ratio,ratio);const x=i=>44+(w-65)*i/30,y=t=>12+(-6-t)*7.6;
+ points.forEach((p,i)=>{if(p.open){c.fillStyle='#fff0d4';c.fillRect(x(i)-(w-65)/60,8,(w-65)/30,122)}});
+ c.font='12px sans-serif';for(const t of [-8,-12,-16,-20]){c.fillStyle='#536875';c.fillText(t+'°',5,y(t)+4);c.strokeStyle='#dbe5e8';c.beginPath();c.moveTo(44,y(t));c.lineTo(w-14,y(t));c.stroke()}
+ c.strokeStyle='#138278';c.lineWidth=3;c.beginPath();points.forEach((p,i)=>{if(p.t===null)return;if(!i||points[i-1].t===null)c.moveTo(x(i),y(p.t));else c.lineTo(x(i),y(p.t))});c.stroke();for(const i of [0,10,20,30])c.fillText(time(points[i].m),x(i)-15,154)}
+function render(){el('connection').textContent=online?'● 연결됨':'○ 연결 끊김';el('tempLabel').textContent=online?'현재 온도':'마지막 수신 온도';el('temp').textContent=temperature.toFixed(1);el('received').textContent='마지막 수신 '+time(last)+' · 시연 시각 '+time(minute);el('door').textContent=online?(opened?'열림':'닫힘'):'확인 불가';el('recovery').textContent=recovery;el('toggleDoor').textContent=opened?'문 닫기':'문 열기';el('toggleDoor').disabled=!online;el('toggleLink').textContent=online?'연결 끊기':'다시 연결';el('alerts').replaceChildren();
+ el('warningCard').dataset.active=String(active.size>0);if(!active.size)el('alerts').textContent='현재 경고가 없습니다.';
+ for(const e of active.values()){const row=document.createElement('div'),b=document.createElement('button');row.className='row alert';row.append(e.name+' · '+time(e.start));b.textContent=e.ack===null?'확인':'확인됨';b.disabled=e.ack!==null;b.onclick=()=>{e.ack=minute;render()};row.append(b);el('alerts').append(row)}
+ el('events').replaceChildren();if(!events.length)el('events').textContent='아직 기록된 이벤트가 없습니다.';for(const e of events){const d=document.createElement('details'),s=document.createElement('summary');s.textContent=time(e.start)+'　'+e.name;d.append(s);const p=document.createElement('p');p.textContent='발생 '+time(e.start)+(e.ack===null?'':' · 확인 '+time(e.ack))+(e.end===null?'':' · 해제 '+time(e.end));d.append(p);el('events').append(d)}draw()}
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(t=>{const selected=t===b;t.setAttribute('aria-current',selected);el(t.dataset.tab).hidden=!selected});el('pageTitle').textContent=b.dataset.tab==='dashboard'?'냉동고 관리':b.textContent;window.scrollTo(0,0);draw()});
+el('toggleDoor').onclick=()=>tick('door');el('step').onclick=()=>tick('step');el('toggleLink').onclick=()=>tick('link');el('form').onsubmit=e=>{e.preventDefault();for(const key of Object.keys(limits))limits[key]=Number(e.target.elements[key].value);openCount=hotCount=stable=0;el('saved').textContent='다음 측정부터 적용됩니다.'};window.addEventListener('resize',draw);render();
+</script></html>

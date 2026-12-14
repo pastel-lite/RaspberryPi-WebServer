@@ -1,0 +1,318 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const state = { data: null, filter: 'all', formLoaded: false, lost: false, busy: false, detailId: null, detailMode: null, detail: null, detailLoading: false, detailVersion: 0 };
+const clock = value => value ? new Date(value * 1000).toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit', hour12: false}) : '—';
+const fullDate = value => new Date(value * 1000).toLocaleDateString('ko-KR', {month: 'long', day: 'numeric', weekday: 'long'});
+const title = event => event.kind === 'door' ? '문 열림 경고' : '온도 이상 경고';
+const el = (tag, className, text) => { const element = document.createElement(tag); if (className) element.className = className; if (text !== undefined) element.textContent = text; return element; };
+const minutes = seconds => seconds < 60 ? `${Math.max(0, Math.floor(seconds))}초` : `${Math.floor(seconds / 60)}분`;
+let toastTimer;
+function toast(message) { $('toast').textContent = message; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').hidden = true, 3500); }
+
+async function request(path = '/api/status', body) {
+  const response = await fetch(path, {method: body ? 'POST' : 'GET', headers: body ? {'Content-Type': 'application/json'} : {}, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(7000)});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || '요청을 처리하지 못했어요');
+  return data;
+}
+async function refresh() {
+  if (state.busy) return;
+  state.busy = true;
+  try {
+    state.data = await request(); state.lost = false;
+    $('server-error').hidden = true; render();
+  } catch (error) {
+    state.lost = true; $('server-error').hidden = false;
+    if (state.data) render();
+    else { $('door-state').textContent = '서버 연결을 확인해주세요'; $('connection').textContent = '연결 끊김'; $('connection').className = 'connection offline'; $('mode-badge').textContent = '연결 대기'; }
+  } finally { state.busy = false; }
+}
+async function change(path, body, message) {
+  if (state.busy) return;
+  state.busy = true;
+  try {
+    state.data = await request(path, body); state.lost = false;
+    $('server-error').hidden = true; render(); if (message) toast(message);
+  } catch (error) { toast(error.message || '연결을 확인해주세요'); }
+  finally { state.busy = false; }
+}
+
+function route() {
+  const selected = ['home', 'history', 'settings'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home';
+  for (const page of document.querySelectorAll('.page')) page.hidden = page.id !== selected;
+  for (const link of document.querySelectorAll('[data-nav]')) {
+    if (link.dataset.nav === selected) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+  }
+  document.title = `${selected === 'home' ? '냉동고 현황' : selected === 'history' ? '지난 기록' : '냉동고 설정'} · 아이스크림을 지켜라!`;
+  window.scrollTo(0, 0);
+}
+
+function render() {
+  const data = state.data, live = data.mode === 'live', online = data.online && !state.lost;
+  const outside = data.temperature !== null && (data.temperature < data.settings.min_temp || data.temperature >= data.settings.max_temp);
+  $('today').textContent = fullDate(data.now);
+  $('home-title').textContent = data.settings.name;
+  $('mode-badge').textContent = live ? '실제 센서' : '예시 데이터';
+  $('mode-badge').className = `mode-badge${live ? ' live' : ''}`;
+  $('connection').textContent = online ? (live ? '수신 중' : '예시 연결됨') : '연결 확인 필요';
+  $('connection').className = `connection${online ? '' : ' offline'}`;
+  $('temperature').textContent = data.temperature === null ? '—' : data.temperature.toFixed(1).replace('-', '−');
+  $('temperature-caption').textContent = online ? '현재 온도' : '마지막 측정 온도';
+  if (!online) {
+    $('door-state').textContent = '센서 연결이 필요해요';
+    $('hero-description').textContent = data.error || '새로운 측정값을 기다리고 있어요.';
+  } else if (data.door === null) {
+    $('door-state').textContent = outside ? '온도를 확인해주세요' : '온도는 정상 범위예요';
+    $('hero-description').textContent = '문 상태는 센서 연결 후 확인할 수 있어요.';
+  } else {
+    $('door-state').textContent = data.door === 'open' ? '문이 열려 있어요' : '문이 닫혀 있어요';
+    $('hero-description').textContent = outside ? '현재 온도가 설정 범위를 벗어났어요.' : '설정한 온도 범위를 유지하고 있어요.';
+  }
+  $('freezer-panel').className = `freezer-panel${data.door === 'open' && online ? ' is-open' : ''}${online ? '' : ' is-offline'}`;
+  $('normal-range').textContent = `정상 범위 ${data.settings.min_temp} ~ ${data.settings.max_temp}°C`.replaceAll('-', '−');
+  $('received').textContent = data.received_at ? `${clock(data.received_at)} 마지막 수신` : '측정 기록 없음';
+  $('demo-tools').hidden = live;
+  $('source-note').textContent = live ? '실제 온도 센서의 측정값입니다. 문 상태는 아직 측정하지 않아요.' : '예시 데이터입니다. 실제 센서 측정값과 분리해 저장해요.';
+  for (const button of document.querySelectorAll('[data-scenario]')) button.classList.toggle('selected', button.dataset.scenario === data.scenario);
+  for (const button of document.querySelectorAll('[data-mode]')) button.setAttribute('aria-pressed', String(button.dataset.mode === data.mode));
+  renderAlerts(data, online);
+  const todayEvents = data.events.filter(event => event.alerted >= data.now - 86400);
+  const active = data.events.filter(event => !event.resolved);
+  $('daily-summary').textContent = todayEvents.length ? `경고 ${todayEvents.length}건${active.length ? ` · ${active.length}건 확인 필요` : ' · 모두 정상 복귀'}` : '기록된 경고가 없어요.';
+  $('event-count').textContent = todayEvents.length;
+  $('active-count').textContent = active.length;
+  $('recent-event').replaceChildren();
+  if (data.events.length) $('recent-event').append(eventButton(data.events[0]));
+  else $('recent-event').append(el('p', 'empty-recent', '경고가 생기면 이곳에 기록돼요.'));
+  renderHistory(data);
+  drawChart(data);
+  if (state.detailId !== null && state.detailMode !== data.mode) $('detail-dialog').close();
+  if (!state.formLoaded) loadForm(data.settings);
+}
+
+function renderAlerts(data, online) {
+  $('alerts').replaceChildren();
+  if (!online) {
+    const banner = el('div', 'alert-banner connection-alert');
+    const copy = el('div'); copy.append(el('h3', '', '새로운 측정값이 없어요'), el('p', '', data.received_at ? `${clock(data.received_at)} 이후 수신을 확인해주세요.` : '센서를 연결하면 온도가 표시돼요.'));
+    banner.append(copy); $('alerts').append(banner);
+  }
+  for (const event of data.events.filter(event => !event.resolved)) {
+    const banner = el('div', 'alert-banner');
+    const copy = el('div');
+    copy.append(el('h3', '', title(event)), el('p', '', `${clock(event.started)}부터 ${minutes(data.now - event.started)} 경과${event.acknowledged ? ' · 확인한 경고' : ''}`));
+    const button = el('button', '', event.acknowledged ? '확인됨' : '확인');
+    button.disabled = Boolean(event.acknowledged);
+    button.addEventListener('click', () => change('/api/ack', {id: event.id}, '확인했어요. 정상 복귀는 별도로 기록해요.'));
+    banner.append(copy, button); $('alerts').append(banner);
+  }
+}
+
+function eventButton(event) {
+  const button = el('button', 'event-preview');
+  button.type = 'button';
+  const copy = el('span', 'event-copy');
+  copy.append(el('strong', '', title(event)), el('p', '', event.resolved ? `${clock(event.resolved)} ${event.kind === 'door' ? '문 닫힘' : '정상 온도 복귀'}` : '아직 정상 복귀 전이에요'));
+  button.append(el('time', 'event-time', clock(event.started)), copy, el('span', `event-status${event.resolved ? '' : ' active'}`, event.resolved ? '복귀' : event.acknowledged ? '확인됨' : '진행 중'), el('span', 'event-chevron', '›'));
+  button.addEventListener('click', () => openEvent(event));
+  return button;
+}
+function renderHistory(data) {
+  const list = $('event-list'); list.replaceChildren();
+  const events = data.events.filter(event => state.filter === 'all' || event.kind === state.filter);
+  if (!events.length) {
+    const empty = el('div', 'empty-state');
+    empty.append(el('h3', '', '아직 기록된 경고가 없어요'), el('p', '', '경고가 발생하면 시각과 처리 상태를 남겨요.'));
+    list.append(empty); return;
+  }
+  for (const event of events) list.append(eventButton(event));
+}
+function openEvent(event) {
+  state.detailVersion++;
+  state.detailId = event.id;
+  state.detailMode = state.data.mode;
+  state.detail = null;
+  state.detailLoading = false;
+  $('dialog-title').textContent = title(event);
+  $('dialog-body').replaceChildren(el('p', 'detail-loading', '사건 전후 온도 기록을 불러오고 있어요.'));
+  if (!$('detail-dialog').open) $('detail-dialog').showModal();
+  loadEventDetail();
+}
+
+async function loadEventDetail() {
+  if (state.detailId === null || state.detailLoading || !$('detail-dialog').open) return;
+  const id = state.detailId, version = state.detailVersion, mode = state.detailMode;
+  state.detailLoading = true;
+  try {
+    const detail = await request(`/api/events/${id}`);
+    if (version !== state.detailVersion || id !== state.detailId || mode !== state.data.mode || !$('detail-dialog').open) return;
+    state.detail = detail;
+    renderEventDetail(detail);
+  } catch (error) {
+    if (version !== state.detailVersion || !$('detail-dialog').open) return;
+    if (!state.detail) {
+      const message = el('p', 'dialog-note', error.message || '온도 기록을 불러오지 못했어요.');
+      const retry = el('button', 'quiet-button', '다시 불러오기'); retry.onclick = loadEventDetail;
+      $('dialog-body').replaceChildren(message, retry);
+    }
+  } finally { if (version === state.detailVersion) state.detailLoading = false; }
+}
+
+function renderEventDetail(detail) {
+  const event = detail.event, body = $('dialog-body');
+  const wasFocused = document.activeElement?.id === 'detail-ack';
+  body.replaceChildren();
+  const status = event.resolved ? (event.kind === 'door' ? '문 닫힘' : '정상 온도 복귀') : event.acknowledged ? '확인됨 · 아직 복귀 전' : '진행 중';
+  const topline = el('div', 'detail-topline');
+  topline.append(el('p', 'detail-status', fullDate(event.started)), el('span', `event-status${event.resolved ? '' : ' active'}`, status));
+  body.append(topline);
+  const summary = el('div', 'detail-summary');
+  const duration = detail.summary.duration;
+  const durationText = duration >= 3600 ? `${Math.floor(duration / 3600)}시간 ${Math.floor(duration % 3600 / 60)}분` : minutes(duration);
+  for (const [label, value] of [['이상 지속', durationText], ['구간 최저', detail.summary.minimum === null ? '—' : `${detail.summary.minimum.toFixed(1)}°C`], ['구간 최고', detail.summary.maximum === null ? '—' : `${detail.summary.maximum.toFixed(1)}°C`]]) {
+    const column = el('div'); column.append(el('span', '', label), el('strong', '', value)); summary.append(column);
+  }
+  body.append(summary);
+  const graphTitle = el('div', 'graph-heading detail-graph-title');
+  graphTitle.append(el('h3', '', '사건 전후 온도'), el('span', '', detail.mode === 'live' ? '실제 측정' : '예시 기록'));
+  const chart = el('div', 'chart detail-chart'); chart.id = 'detail-chart';
+  const key = el('div', 'graph-key');
+  for (const [cls, text] of [['line-key', '온도'], ['door-key', '이상 지속 구간'], ['range-key', '정상 범위']]) {
+    const item = el('span'); item.append(el('i', cls), document.createTextNode(text)); key.append(item);
+  }
+  body.append(graphTitle, chart, key);
+  const rangeTime = value => new Date(value * 1000).toLocaleString('ko-KR', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false});
+  const graphNote = el('p', 'detail-window', `${rangeTime(detail.window.start)} ~ ${rangeTime(detail.window.end)}`);
+  body.append(graphNote);
+  if (detail.gaps.length) body.append(el('p', 'detail-gap-note', '회색 구간은 측정이 끊긴 시간이에요. 빠진 값은 추정해서 채우지 않았어요.'));
+  if (!detail.historical_settings) body.append(el('p', 'detail-window', '당시 온도 설정이 없는 이전 기록이라 정상 범위는 현재 설정으로 표시해요.'));
+  body.append(el('h3', 'timeline-heading', '사건 경과'));
+  const timeline = el('ol', 'timeline');
+  for (const [at, text] of [[event.started, event.kind === 'door' ? '문 열림 시작' : '온도 범위 이탈'], [event.alerted, '경고 발생'], [event.acknowledged, '점주 확인'], [event.resolved, event.kind === 'door' ? '문 닫힘' : '정상 온도 복귀']]) {
+    const row = el('li');
+    const time = el('time', '', at ? new Date(at * 1000).toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false}) : '—');
+    if (at) time.dateTime = new Date(at * 1000).toISOString();
+    row.append(time, el('span', '', at ? text : `${text} 전`)); timeline.append(row);
+  }
+  body.append(timeline);
+  if (event.kind === 'door') body.append(el('p', 'dialog-note', '문이 닫힌 것과 정상 온도로 돌아온 것은 다를 수 있어요. 온도 기록을 함께 확인해주세요.'));
+  if (detail.mode === 'demo') body.append(el('p', 'dialog-note', '화면 확인을 위한 예시 기록입니다.'));
+  if (!event.acknowledged && !event.resolved) {
+    const button = el('button', 'primary-button', '경고 확인'); button.id = 'detail-ack'; button.style.marginTop = '20px';
+    button.onclick = async () => { await change('/api/ack', {id: event.id}, '경고를 확인했어요'); await loadEventDetail(); };
+    body.append(button);
+    if (wasFocused) button.focus({preventScroll: true});
+  }
+  drawChart({...detail, now: detail.window.end}, chart);
+}
+
+function drawChart(data, target = $('chart')) {
+  const points = data.history;
+  if (!points.some(point => point.temperature !== null)) {
+    const empty = el('div', 'chart-empty', data.event ? '이 시간대에 저장된 온도 기록이 없어요.' : '측정값이 들어오면 온도 그래프가 그려져요.'); target.replaceChildren(empty); return;
+  }
+  const width = Math.max(240, target.clientWidth || 640), height = 200, left = 40, right = 10, top = 12, bottom = 33;
+  const from = data.window?.start ?? data.now - 1800, until = Math.max(from + 1, data.window?.end ?? data.now);
+  const numbers = points.filter(p => p.temperature !== null).map(p => p.temperature);
+  const low = Math.floor(Math.min(data.settings.min_temp - 1, ...numbers) / 5) * 5;
+  const high = Math.ceil(Math.max(data.settings.max_temp + 1, ...numbers) / 5) * 5;
+  const x = at => left + (at - from) / (until - from) * (width - left - right);
+  const y = temp => top + (high - temp) / (high - low) * (height - top - bottom);
+  const baseline = height - bottom;
+  let markup = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${data.event ? '사건 전후' : '최근 30분'} 온도 변화. 세로축 ${low}도에서 ${high}도"><rect x="${left}" y="${y(data.settings.max_temp)}" width="${width - left - right}" height="${y(data.settings.min_temp) - y(data.settings.max_temp)}" fill="#e9f0ed"/>`;
+  if (data.event) {
+    const start = Math.max(left, x(data.event.started)), end = Math.min(width-right, x(data.event.resolved || data.now));
+    markup += `<rect x="${start}" y="${top}" width="${Math.max(0,end-start)}" height="${baseline-top}" fill="#f3dfbe" opacity=".7"/>`;
+  }
+  for (const gap of data.gaps || []) {
+    const start = Math.max(left, x(gap.start)), end = Math.min(width-right, x(gap.end));
+    markup += `<rect x="${start}" y="${top}" width="${Math.max(0,end-start)}" height="${baseline-top}" fill="#cdd4dd" opacity=".55"/>`;
+  }
+  for (let i = 0; i < points.length; i++) {
+    if (!data.event && points[i].door === 'open') {
+      const start = Math.max(left, x(points[i].at));
+      const end = Math.min(width - right, x(points[i + 1]?.at || until));
+      markup += `<rect x="${start}" y="${top}" width="${Math.max(0, end - start)}" height="${baseline - top}" fill="#f3dfbe" opacity=".7"/>`;
+    }
+  }
+  for (let i = 0; i <= 3; i++) {
+    const value = low + (high - low) * i / 3, line = y(value);
+    markup += `<path d="M${left} ${line}H${width - right}" stroke="#ccd8d8" stroke-dasharray="3 5"/><text x="${left - 9}" y="${line + 4}" text-anchor="end" fill="#667b85" font-size="14">${Math.round(value)}°</text>`;
+  }
+  let path = '', previous = null;
+  for (const point of points) {
+    if (point.temperature === null) { previous = null; continue; }
+    const connected = previous && (point.segment !== undefined ? previous.segment === point.segment : point.at - previous.at < 40);
+    path += `${connected ? 'L' : 'M'}${x(point.at).toFixed(2)} ${y(point.temperature).toFixed(2)} `;
+    previous = point;
+  }
+  markup += `<path d="${path}" fill="none" stroke="#344a89" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const latest = points[points.length - 1];
+  if (latest?.temperature !== null && latest) markup += `<circle cx="${x(latest.at)}" cy="${y(latest.temperature)}" r="4" fill="#344a89" stroke="#fff" stroke-width="2"/>`;
+  for (const fraction of [0, 1/3, 2/3, 1]) {
+    const at = from + (until-from)*fraction;
+    markup += `<text x="${x(at)}" y="${height - 8}" text-anchor="${fraction === 1 ? 'end' : fraction === 0 ? 'start' : 'middle'}" fill="#667b85" font-size="14">${clock(at)}</text>`;
+  }
+  target.innerHTML = `${markup}</svg>`;
+}
+
+function loadForm(settings) {
+  for (const [key, value] of Object.entries(settings)) {
+    const input = $('settings-form').elements.namedItem(key); if (input) input.value = value;
+  }
+  $('min-range').value = settings.min_temp; $('max-range').value = settings.max_temp;
+  state.formLoaded = true;
+}
+for (const side of ['min', 'max']) {
+  $(`${side}-range`).addEventListener('input', event => {
+    const other = Number($(`${side === 'min' ? 'max' : 'min'}-temp`).value);
+    let value = Number(event.target.value);
+    value = side === 'min' ? Math.min(value, other - .5) : Math.max(value, other + .5);
+    event.target.value = value; $(`${side}-temp`).value = value;
+  });
+  $(`${side}-temp`).addEventListener('input', event => $(`${side}-range`).value = event.target.value);
+}
+$('settings-form').addEventListener('submit', async event => {
+  event.preventDefault(); if (state.busy) return;
+  const form = new FormData(event.target);
+  const data = Object.fromEntries(form.entries());
+  if (Number(data.min_temp) >= Number(data.max_temp)) { $('form-message').textContent = '최저 온도는 최고 온도보다 낮아야 해요.'; return; }
+  state.busy = true;
+  const submit = event.target.querySelector('[type=submit]'); submit.disabled = true;
+  try {
+    state.data = await request('/api/settings', data); state.lost = false;
+    $('form-message').textContent = '저장했어요. 새로고침해도 유지돼요.';
+    state.formLoaded = false; render(); toast('설정을 저장했어요');
+  } catch (error) { $('form-message').textContent = error.message; }
+  finally { state.busy = false; submit.disabled = false; }
+});
+for (const button of document.querySelectorAll('[data-mode]')) button.onclick = () => {
+  if (state.data?.mode === button.dataset.mode) return;
+  change('/api/mode', {mode: button.dataset.mode}, button.dataset.mode === 'live' ? '실제 센서 연결을 확인합니다' : '예시 데이터를 표시합니다');
+};
+for (const button of document.querySelectorAll('[data-scenario]')) button.onclick = () => change('/api/scenario', {scenario: button.dataset.scenario});
+for (const button of document.querySelectorAll('[data-filter]')) button.onclick = () => {
+  state.filter = button.dataset.filter;
+  for (const other of document.querySelectorAll('[data-filter]')) other.setAttribute('aria-pressed', String(other === button));
+  if (state.data) renderHistory(state.data);
+};
+$('camera-info').onclick = () => {
+  state.detailId = null; state.detail = null; state.detailVersion++;
+  $('dialog-title').textContent = 'CCTV 연결 안내';
+  $('dialog-body').replaceChildren(el('p', '', '아직 카메라가 연결되지 않았어요. 사용할 카메라와 접속 방식을 정한 뒤 매장 영상을 연결할 수 있어요.'));
+  $('detail-dialog').showModal();
+};
+$('dialog-close').onclick = () => $('detail-dialog').close();
+$('detail-dialog').addEventListener('close', () => { state.detailId = null; state.detail = null; state.detailLoading = false; state.detailVersion++; });
+$('detail-dialog').addEventListener('click', event => {
+  if (event.target !== $('detail-dialog')) return;
+  const rect = $('detail-dialog').getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) $('detail-dialog').close();
+});
+$('retry').onclick = refresh;
+window.addEventListener('hashchange', route);
+window.addEventListener('resize', () => { if (state.data) drawChart(state.data); if (state.detail && $('detail-chart')) drawChart(state.detail, $('detail-chart')); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+route(); refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, 3000);
+setInterval(() => { if (!document.hidden && !state.busy) loadEventDetail(); }, 5000);

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#263a65">
+  <meta name="description" content="냉동고의 현재 상태와 자리를 비운 동안의 기록을 확인하세요.">
+  <title>아이스크림을 지켜라!</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a href="#home" class="brand" aria-label="아이스크림을 지켜라! 현황">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3v26M5 9l22 14M5 23 27 9M12 5l4 4 4-4M12 27l4-4 4 4M5 14l5-2-1-5M27 18l-5 2 1 5M5 18l5 2-1 5M27 14l-5-2 1-5"/></svg>
+      <span>아이스크림을<br><b>지켜라!</b></span>
+    </a>
+    <p class="sidebar-copy">지금의 냉기,<br>밤사이의 기록.</p>
+    <nav aria-label="주요 화면">
+      <a href="#home" data-nav="home"><span>◉</span> 냉동고 현황</a>
+      <a href="#history" data-nav="history"><span>≡</span> 지난 기록</a>
+      <a href="#settings" data-nav="settings"><span>⚙</span> 설정</a>
+    </nav>
+    <div class="sidebar-bottom"><span class="tiny-freezer">−18°</span><p>문이 닫힌 뒤에도<br>온도를 함께 확인하세요.</p></div>
+  </aside>
+
+  <div class="workspace">
+    <header class="topbar">
+      <a class="mobile-brand" href="#home">❄ 아이스크림을 지켜라!</a>
+      <span class="desktop-heading">냉동고 관리</span>
+      <div class="topbar-actions"><span class="mode-badge" id="mode-badge">불러오는 중</span><a class="icon-button" href="#settings" aria-label="설정 열기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.3 3-.6 2.1-1.8 1L4.8 6 2.4 10l1.6 1.5v2L2.4 15l2.4 4 2.1-.2 1.8 1 .6 2.2h4.8l.6-2.2 1.8-1 2.1.2 2.4-4-1.6-1.5v-2L21 10l-2.4-4-2.1.1-1.8-1-.6-2.1z"/><circle cx="11.7" cy="12.5" r="3"/></svg></a></div>
+    </header>
+
+    <main>
+      <div id="server-error" role="alert" hidden>서버에 연결할 수 없어요. 잠시 후 다시 시도합니다. 표시된 값은 마지막으로 받은 기록이에요.<button id="retry">다시 연결</button></div>
+      <section id="home" class="page" aria-labelledby="home-title">
+        <div class="page-heading"><div><p class="date-label" id="today"></p><h1 id="home-title">매장 냉동고 01</h1></div><span class="connection" id="connection">연결 확인 중</span></div>
+
+        <article class="freezer-panel" id="freezer-panel">
+          <div class="hero-copy"><p class="hero-label">냉동고 상태</p><h2 id="door-state">상태를 불러오는 중</h2><p class="hero-description" id="hero-description">온도와 문 상태를 함께 확인하세요.</p>
+          <div class="temperature"><span id="temperature">—</span><span class="degree">°C</span></div><p class="temperature-caption" id="temperature-caption">현재 온도</p></div>
+          <svg id="freezer-picture" class="freezer-picture" viewBox="0 0 360 290" role="img" aria-label="냉동고 그림">
+            <ellipse cx="182" cy="264" rx="78" ry="10" fill="#172c50" opacity=".45"/>
+            <path d="M112 55 L127 45 H245 L258 55 V245 L245 254 H112 Z" fill="#779bc3"/>
+            <rect x="112" y="55" width="133" height="199" rx="4" fill="#35577e"/>
+            <rect x="112" y="55" width="133" height="18" fill="#577da5"/>
+            <rect x="120" y="78" width="117" height="155" fill="#bcdcec"/>
+            <g stroke="#85b0cc" stroke-width="2"><path d="M122 116h113 M122 155h113 M122 194h113 M122 225h113"/></g>
+            <g fill="#eef8fc" opacity=".85"><rect x="135" y="100" width="17" height="15" rx="2"/><rect x="160" y="99" width="18" height="16" rx="2"/><rect x="195" y="139" width="20" height="15" rx="2"/><rect x="139" y="178" width="18" height="15" rx="2"/><rect x="170" y="177" width="21" height="16" rx="2"/><rect x="202" y="209" width="16" height="15" rx="2"/></g>
+            <g id="freezer-lid"><rect x="120" y="78" width="117" height="155" fill="#d9f0fa" fill-opacity=".16" stroke="#8eb5d3" stroke-width="3"/><path d="M129 87v132" stroke="#effaff" stroke-opacity=".6" stroke-width="2"/><path d="M227 140v29" stroke="#edf8fc" stroke-width="4" stroke-linecap="round"/></g>
+            <rect x="112" y="236" width="133" height="18" fill="#476d97"/><path d="M125 246h107" stroke="#7da2c1" stroke-width="2"/>
+          </svg>
+          <div class="hero-footer"><span id="normal-range">정상 범위 −22 ~ −15°C</span><span id="received">수신 대기</span></div>
+        </article>
+
+        <div id="alerts" class="alerts" aria-live="polite"></div>
+
+        <div class="section-heading"><div><h2>최근 24시간</h2><p id="daily-summary">기록을 불러오고 있어요.</p></div><a href="#history" class="text-link">전체 이력 <span aria-hidden="true">›</span></a></div>
+        <article class="record-sheet">
+          <div class="graph-heading"><h3>온도 기록</h3><span>최근 30분</span></div>
+          <div id="chart" class="chart"></div>
+          <div class="graph-key"><span><i class="line-key"></i>온도</span><span><i class="door-key"></i>문 열림</span><span><i class="range-key"></i>정상 범위</span></div>
+          <div class="recent-event" id="recent-event"></div>
+        </article>
+
+        <div class="camera-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12v12H3zM15 10l6-3v10l-6-3"/></svg><div><h3>매장 CCTV</h3><p>연결된 카메라가 없어요.</p></div><button class="quiet-button" id="camera-info">연결 안내</button></div>
+
+        <details id="demo-tools" class="demo-tools"><summary>예시 상황 바꾸기 <span>센서 없이 화면 확인</span></summary><div class="scenario-buttons"><button data-scenario="normal">정상</button><button data-scenario="door">문 열림 경고</button><button data-scenario="hot">온도 이상</button><button data-scenario="offline">연결 끊김</button></div><p>경고 대기 시간이 지난 예시 상황을 보여줘요. 실제 냉동고는 움직이지 않아요.</p></details>
+        <p class="page-footnote" id="source-note">예시 데이터로 화면을 확인하고 있어요.</p>
+      </section>
+
+      <section id="history" class="page" hidden aria-labelledby="history-title">
+        <a class="back-link" href="#home">‹ 현황</a><div class="page-heading"><div><p class="date-label">냉동고 기록</p><h1 id="history-title">지난 24시간</h1></div></div>
+        <div class="history-summary"><span>발생한 경고 <b id="event-count">0</b>건</span><span>진행 중 <b id="active-count">0</b>건</span></div>
+        <div class="filter-row" role="group" aria-label="이력 종류"><button data-filter="all" aria-pressed="true">전체</button><button data-filter="door" aria-pressed="false">문 열림</button><button data-filter="temperature" aria-pressed="false">온도 이상</button></div>
+        <div id="event-list" class="event-list"></div>
+      </section>
+
+      <section id="settings" class="page" hidden aria-labelledby="settings-title">
+        <a class="back-link" href="#home">‹ 현황</a><div class="page-heading"><div><p class="date-label">우리 매장에 맞게</p><h1 id="settings-title">냉동고 설정</h1></div></div>
+        <form id="settings-form" class="settings-form">
+          <label for="freezer-name">냉동고 이름</label><input id="freezer-name" name="name" required maxlength="40" autocomplete="off">
+          <fieldset class="range-field"><legend>정상 온도 범위</legend><p>이 범위를 벗어난 상태가 지속되면 경고해요.</p><div class="range-values"><label>최저 <span><input id="min-temp" name="min_temp" type="number" min="-55" max="124" step="0.1" required> °C</span></label><label>최고 <span><input id="max-temp" name="max_temp" type="number" min="-54" max="125" step="0.1" required> °C</span></label></div><div class="range-controls"><label class="sr-only" for="min-range">최저 온도 조절</label><input id="min-range" type="range" min="-40" max="10" step="0.5"><label class="sr-only" for="max-range">최고 온도 조절</label><input id="max-range" type="range" min="-40" max="10" step="0.5"></div></fieldset>
+          <fieldset class="delay-field"><legend>경고까지 기다릴 시간</legend><label>문 열림 <span><input name="door_delay" type="number" min="1" max="86400" required> 초</span></label><label>온도 이상 <span><input name="temp_delay" type="number" min="1" max="86400" required> 초</span></label><label>연결 끊김 판단 <span><input name="stale_after" type="number" min="1" max="86400" required> 초</span></label></fieldset>
+          <p id="form-message" role="status"></p><button class="primary-button" type="submit">변경 내용 저장</button>
+        </form>
+        <div class="source-settings"><h2>표시할 데이터</h2><p>센서를 뺀 동안은 예시 데이터로 확인할 수 있어요.</p><div class="source-options" role="group" aria-label="데이터 선택"><button data-mode="demo" aria-pressed="false">예시 데이터</button><button data-mode="live" aria-pressed="false">실제 센서</button></div><p class="source-help">실제 센서는 라즈베리파이에서 이 웹 서버를 실행할 때 읽을 수 있어요. 문 센서와 온도 센서의 상태를 확인할 수 있어요.</p></div>
+      </section>
+    </main>
+  </div>
+  <dialog id="detail-dialog"><div class="dialog-heading"><h2 id="dialog-title">경고 상세</h2><button id="dialog-close" class="icon-button" aria-label="닫기">×</button></div><div id="dialog-body"></div></dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
