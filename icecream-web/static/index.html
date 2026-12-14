@@ -19,25 +19,25 @@
   </section>
   <div id="application" hidden>
   <aside class="sidebar">
-    <a href="#home" class="brand" aria-label="아이스크림을 지켜라! 현황">
+    <a href="#dashboard" class="brand" aria-label="아이스크림을 지켜라! 현황">
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3v26M5 9l22 14M5 23 27 9M12 5l4 4 4-4M12 27l4-4 4 4M5 14l5-2-1-5M27 18l-5 2 1 5M5 18l5 2-1 5M27 14l-5-2 1-5"/></svg>
       <span>아이스크림을<br><b>지켜라!</b></span>
     </a>
     <p class="sidebar-copy">지금의 냉기,<br>밤사이의 기록.</p>
     <nav aria-label="주요 화면">
       <a href="#dashboard" data-nav="dashboard"><span>▦</span> 매장 전체</a>
-      <a href="#home" data-nav="home"><span>◉</span> 냉동고 현황</a>
-      <a href="#history" data-nav="history"><span>≡</span> 지난 기록</a>
-      <a href="#settings" data-nav="settings"><span>⚙</span> 설정</a>
+      <a href="#select-home" data-nav="home"><span>◉</span> 냉동고 현황</a>
+      <a href="#select-history" data-nav="history"><span>≡</span> 지난 기록</a>
+      <a href="#select-settings" data-nav="settings"><span>⚙</span> 설정</a>
     </nav>
     <div class="sidebar-bottom"><p>문이 닫힌 뒤에도<br>온도를 함께 확인하세요.</p></div>
   </aside>
 
   <div class="workspace">
     <header class="topbar">
-      <a class="mobile-brand" href="#home">❄ 아이스크림을 지켜라!</a>
+      <a class="mobile-brand" href="#dashboard">❄ 아이스크림을 지켜라!</a>
       <span class="desktop-heading">냉동고 관리</span>
-      <div class="topbar-actions"><a href="#dashboard" class="quiet-button">매장 전체</a><button id="logout" class="quiet-button" type="button">로그아웃</button><a class="icon-button" href="#settings" aria-label="설정 열기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.3 3-.6 2.1-1.8 1L4.8 6 2.4 10l1.6 1.5v2L2.4 15l2.4 4 2.1-.2 1.8 1 .6 2.2h4.8l.6-2.2 1.8-1 2.1.2 2.4-4-1.6-1.5v-2L21 10l-2.4-4-2.1.1-1.8-1-.6-2.1z"/><circle cx="11.7" cy="12.5" r="3"/></svg></a></div>
+      <div class="topbar-actions"><details class="account-menu"><summary aria-label="계정 및 메뉴 열기"><span class="account-avatar" aria-hidden="true">●</span><span class="account-name" id="account-name">내 계정</span><span class="account-chevron" aria-hidden="true">⌄</span></summary><div class="account-popover"><div class="account-menu-label">내 계정 <strong id="account-menu-name"></strong></div><nav class="mobile-menu-nav" aria-label="모바일 메뉴"><a href="#dashboard">매장 전체</a><a href="#select-home">냉동고 현황</a><a href="#select-history">지난 기록</a><a href="#select-settings">냉동고 설정</a></nav><button id="logout" type="button">로그아웃</button></div></details></div>
     </header>
 
     <main>
@@ -48,8 +48,12 @@
         <div id="store-list" class="store-list"></div>
         <form id="device-form" class="entry-form" hidden novalidate><h2>냉동고 등록</h2><p>이 라즈베리파이에 연결된 냉동고를 등록합니다.</p><label for="device-store">매장</label><select id="device-store" name="store_id" required></select><label for="device-name">냉동고 이름</label><input id="device-name" name="name" maxlength="40" required><p class="field-error" role="alert"></p><div class="entry-actions"><button type="button" id="cancel-device" class="secondary-button">취소</button><button class="primary-button" type="submit">냉동고 등록</button></div></form>
       </section>
+      <section id="select" class="page" hidden aria-labelledby="select-title">
+        <div class="select-heading"><p class="date-label">냉동고 관리</p><h1 id="select-title">어떤 냉동고를 확인할까요?</h1><p id="select-description">확인할 냉동고를 선택해주세요.</p></div>
+        <div id="device-selection" class="device-selection"></div>
+      </section>
       <section id="home" class="page" aria-labelledby="home-title">
-        <div class="page-heading"><div><p class="date-label" id="today"></p><h1 id="home-title">매장 냉동고 01</h1></div><span class="connection" id="connection">연결 확인 중</span></div>
+        <div class="page-heading"><div><p class="date-label" id="today"></p><h1 id="home-title">매장 냉동고 01</h1><a class="switch-device" href="#select-home">냉동고 선택 <span aria-hidden="true">›</span></a></div><span class="connection" id="connection">연결 확인 중</span></div>
 
         <article class="freezer-panel" id="freezer-panel">
           <div class="hero-copy"><p class="hero-label">냉동고 상태</p><h2 id="door-state">상태를 불러오는 중</h2><p class="hero-description" id="hero-description">온도와 문 상태를 함께 확인하세요.</p>
@@ -83,14 +87,14 @@
       </section>
 
       <section id="history" class="page" hidden aria-labelledby="history-title">
-        <a class="back-link" href="#home">‹ 현황</a><div class="page-heading"><div><p class="date-label">냉동고 기록</p><h1 id="history-title">지난 24시간</h1></div></div>
+        <a class="back-link" href="#select-history">‹ 냉동고 선택</a><div class="page-heading"><div><p class="date-label" id="history-device-label">냉동고 기록</p><h1 id="history-title">지난 24시간</h1></div></div>
         <div class="history-summary"><span>발생한 경고 <b id="event-count">0</b>건</span><span>진행 중 <b id="active-count">0</b>건</span></div>
         <div class="filter-row" role="group" aria-label="이력 종류"><button data-filter="all" aria-pressed="true">전체</button><button data-filter="door" aria-pressed="false">문 열림</button><button data-filter="temperature" aria-pressed="false">온도 이상</button></div>
         <div id="event-list" class="event-list"></div>
       </section>
 
       <section id="settings" class="page" hidden aria-labelledby="settings-title">
-        <a class="back-link" href="#home">‹ 현황</a><div class="page-heading"><div><p class="date-label">우리 매장에 맞게</p><h1 id="settings-title">냉동고 설정</h1></div></div>
+        <a class="back-link" href="#select-settings">‹ 냉동고 선택</a><div class="page-heading"><div><p class="date-label" id="settings-device-label">우리 매장에 맞게</p><h1 id="settings-title">냉동고 설정</h1></div></div>
         <form id="settings-form" class="settings-form">
           <label for="freezer-name">냉동고 이름</label><input id="freezer-name" name="name" required maxlength="40" autocomplete="off">
           <fieldset class="range-field"><legend>정상 온도 범위</legend><p>이 범위를 벗어난 상태가 지속되면 경고해요.</p><div class="range-values"><label>최저 <span><input id="min-temp" name="min_temp" type="number" min="-55" max="124" step="0.1" required> °C</span></label><label>최고 <span><input id="max-temp" name="max_temp" type="number" min="-54" max="125" step="0.1" required> °C</span></label></div><div class="range-controls"><label class="sr-only" for="min-range">최저 온도 조절</label><input id="min-range" type="range" min="-55" max="125" step="0.5"><label class="sr-only" for="max-range">최고 온도 조절</label><input id="max-range" type="range" min="-55" max="125" step="0.5"></div></fieldset>

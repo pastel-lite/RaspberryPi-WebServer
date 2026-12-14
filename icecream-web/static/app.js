@@ -38,14 +38,39 @@ async function change(path, body, message) {
 }
 
 function route() {
-  let selected = ['dashboard', 'home', 'history', 'settings'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard';
-  if (!state.overview?.device && selected !== 'dashboard') { selected = 'dashboard'; location.hash = 'dashboard'; }
+  const hash = location.hash.slice(1);
+  const selection = /^select-(home|history|settings)$/.exec(hash);
+  let selected = selection ? 'select' : (['dashboard', 'home', 'history', 'settings'].includes(hash) ? hash : 'dashboard');
+  if (!state.overview?.device && ['home', 'history', 'settings'].includes(selected)) { selected = 'select'; location.hash = `select-${hash}`; }
+  if (selected === 'select') renderDeviceSelection(selection?.[1] || 'home');
   for (const page of document.querySelectorAll('.page')) page.hidden = page.id !== selected;
+  const active = selection ? selection[1] : selected;
   for (const link of document.querySelectorAll('[data-nav]')) {
-    if (link.dataset.nav === selected) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+    if (link.dataset.nav === active) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
   }
-  document.title = `${selected === 'dashboard' ? '매장 전체' : selected === 'home' ? '냉동고 현황' : selected === 'history' ? '지난 기록' : '냉동고 설정'} · 아이스크림을 지켜라!`;
+  const titles = {dashboard:'매장 전체', select:'냉동고 선택', home:'냉동고 현황', history:'지난 기록', settings:'냉동고 설정'};
+  document.title = `${titles[selected]} · 아이스크림을 지켜라!`;
+  document.querySelector('.desktop-heading').textContent = titles[selected];
+  document.querySelector('.account-menu').open = false;
   window.scrollTo(0, 0);
+}
+
+function renderDeviceSelection(target) {
+  const list = $('device-selection'); list.replaceChildren();
+  const device = state.overview?.device;
+  const action = {home:'현황 보기', history:'기록 보기', settings:'설정 열기'}[target];
+  $('select-description').textContent = {home:'현재 상태를 확인할 냉동고를 선택해주세요.', history:'지난 기록을 확인할 냉동고를 선택해주세요.', settings:'설정을 변경할 냉동고를 선택해주세요.'}[target];
+  if (!device) {
+    const empty = el('div', 'selection-empty');
+    empty.append(el('h2', '', '등록된 냉동고가 없어요'), el('p', '', '매장에서 냉동고를 등록하면 이곳에서 선택할 수 있어요.'));
+    const link = el('a', 'selection-add', '매장으로 이동'); link.href = '#dashboard'; empty.append(link); list.append(empty); return;
+  }
+  const store = state.overview.stores.find(item => item.id === device.store_id);
+  const link = el('a', 'selection-card'); link.href = `#${target}`;
+  const icon = el('span', 'selection-icon', '❄'); icon.setAttribute('aria-hidden', 'true');
+  const body = el('span', 'selection-copy'); body.append(el('span', 'selection-store', store?.name || '매장'), el('strong', '', device.name), el('span', 'selection-action', action));
+  const arrow = el('span', 'selection-arrow', '›'); arrow.setAttribute('aria-hidden', 'true');
+  link.append(icon, body, arrow); list.append(link);
 }
 
 function render() {
@@ -53,6 +78,8 @@ function render() {
   const outside = data.temperature !== null && (data.temperature < data.settings.min_temp || data.temperature >= data.settings.max_temp);
   $('today').textContent = fullDate(data.now);
   $('home-title').textContent = data.settings.name;
+  $('history-device-label').textContent = data.settings.name;
+  $('settings-device-label').textContent = data.settings.name;
   $('connection').textContent = online ? (live ? '수신 중' : '예시 연결됨') : '연결 확인 필요';
   $('connection').className = `connection${online ? '' : ' offline'}`;
   $('temperature').textContent = data.temperature === null ? '—' : data.temperature.toFixed(1).replace('-', '−');
@@ -340,7 +367,7 @@ $('account-form').onsubmit = async e => {
 $('logout').onclick = async () => { try { await request('/api/logout', {}); state.user=null; state.overview=null; state.data=null; state.formLoaded=false; setAccountMode('login'); showAccount(); } catch(err) { toast(err.message); } };
 async function start() {
   try { const session=await request('/api/session'); state.user=session.user; if (!state.user) { showAccount(); return; }
-    state.overview=await request('/api/overview'); showApp(); renderStores(); route(); refresh();
+    state.overview=await request('/api/overview'); $('account-name').textContent=state.user.username; $('account-menu-name').textContent=state.user.username; showApp(); renderStores(); route(); refresh();
   } catch(err) { showAccount(); $('account-error').textContent='서버에 연결할 수 없어요. 다시 시도해주세요.'; }
 }
 function renderStores() {
@@ -361,3 +388,6 @@ $('cancel-store').onclick=()=>{ $('store-form').hidden=true; };
 $('cancel-device').onclick=()=>{ $('device-form').hidden=true; };
 $('store-form').onsubmit=async e=>{ e.preventDefault(); const f=e.currentTarget, name=f.elements.name, error=f.querySelector('.field-error'); error.textContent=''; if (!name.value.trim()) { error.textContent='매장 이름을 입력해주세요.'; name.focus(); return; } const b=f.querySelector('[type=submit]'); b.disabled=true; try { state.overview=await request('/api/stores',{name:name.value}); f.reset(); f.hidden=true; renderStores(); toast('매장을 추가했어요'); } catch(err){ error.textContent=err.message; } finally{ b.disabled=false; } };
 $('device-form').onsubmit=async e=>{ e.preventDefault(); const f=e.currentTarget, name=f.elements.name, error=f.querySelector('.field-error'); error.textContent=''; if (!name.value.trim()) {error.textContent='냉동고 이름을 입력해주세요.'; name.focus(); return;} const b=f.querySelector('[type=submit]'); b.disabled=true; try { state.overview=await request('/api/device',{name:name.value,store_id:Number(f.elements.namedItem('store_id').value)}); f.reset(); f.hidden=true; renderStores(); location.hash='home'; await refresh(); } catch(err){error.textContent=err.message;} finally{b.disabled=false;} };
+
+document.addEventListener('click', event => { const menu = document.querySelector('.account-menu'); if (!menu.contains(event.target)) menu.open = false; });
+document.addEventListener('keydown', event => { if (event.key === 'Escape') { const menu = document.querySelector('.account-menu'); if (menu.open) { menu.open = false; menu.querySelector('summary').focus(); } } });
