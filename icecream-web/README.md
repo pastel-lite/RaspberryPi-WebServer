@@ -9,7 +9,7 @@ cd icecream-web
 python3 app.py
 ```
 
-브라우저에서 <http://127.0.0.1:8088>을 엽니다. 예시 데이터로 화면을 확인할 수 있습니다.
+브라우저에서 <http://127.0.0.1:8088>을 엽니다. 예시 데이터로 화면을 확인할 수 있습니다. 예시 모드의 현황 화면에서 정상·온도 이상·문 열림·온도 센서 끊김을 재현할 수 있으며, 경고는 설정한 대기 시간이 지난 뒤 나타납니다. 예시 수치는 현재 정상 범위를 기준으로 생성되고 실제 센서에 영향을 주지 않습니다.
 
 ## 라즈베리파이에서 실제 센서 사용
 
@@ -18,7 +18,7 @@ python3 app.py
 ```bash
 git clone https://github.com/pastel-lite/RaspberryPi-WebServer.git
 cd RaspberryPi-WebServer/icecream-web
-python3 app.py --host 0.0.0.0 --port 5001 --live
+python3 app.py --host 0.0.0.0 --port 5001 --live --door-gpio 17
 ```
 
 기존 폴더를 업데이트할 때는 저장소 폴더에서 `git pull`을 실행하고 서버를 다시 시작합니다. 라즈베리파이에서 `hostname -I`로 IP 주소를 확인한 뒤 같은 네트워크의 브라우저에서 `http://<라즈베리파이-IP>:5001`에 접속합니다. `0.0.0.0`은 접속 주소가 아니라 서버가 모든 네트워크 인터페이스에서 요청을 받도록 하는 설정입니다. 포트 5001이 막혀 있다면 네트워크 설정도 확인하세요. 계정 비밀번호가 HTTP 연결을 통해 전송되므로 신뢰할 수 있는 로컬 네트워크에서만 실행하고 인터넷에 공개하지 마세요. HTTPS 주소는 별도로 구성해야 합니다. 로그인 실패가 반복되면 5분간 해당 주소에서 로그인이 제한됩니다. 종료는 터미널에서 Ctrl+C입니다.
@@ -45,7 +45,7 @@ python3 app.py --host 0.0.0.0 --port 5001 --live
 
 ## Git과 데이터 이동
 
-`data/icecream.db`는 실행 시 자동 생성되며 Git에서 제외됩니다. 따라서 새 라즈베리파이에는 기존 기록이나 설정이 자동으로 옮겨지지 않습니다. 필요하면 서버를 종료한 뒤 기존 DB를 별도로 안전하게 복사하세요. 새 DB에도 예시 데이터가 자동 생성되며 실제 측정값과 구분됩니다. `git pull`은 라즈베리파이의 DB를 갱신하지 않습니다.
+`data/icecream.db`는 실행 시 자동 생성되며 Git에서 제외됩니다. 따라서 새 라즈베리파이에는 기존 기록이나 설정이 자동으로 옮겨지지 않습니다. 필요하면 서버를 종료한 뒤 기존 DB를 별도로 안전하게 복사하세요. 새 DB의 예시 측정값은 예시 모드 실행 시부터 기록되며 실제 측정값과 구분됩니다. `git pull`은 라즈베리파이의 DB를 갱신하지 않습니다.
 
 ## 계정과 매장
 
@@ -62,3 +62,5 @@ python3 app.py --host 0.0.0.0 --port 5001 --live
 `deploy/icecream-web.service`는 현재 장비의 경로, ubuntu 계정과 GPIO 17에 맞춘 systemd 설정입니다. 설치 전 `python3 -m venv .venv`와 `.venv/bin/pip install -r requirements-push.txt`로 푸시 의존성을 설치합니다. 이후 `sudo install -m 644 deploy/icecream-web.service /etc/systemd/system/icecream-web.service`, `sudo systemctl daemon-reload`, `sudo systemctl enable --now icecream-web.service`를 실행합니다. 수동 실행 서버가 같은 포트를 사용 중이면 먼저 종료해야 합니다. 상태는 `systemctl status icecream-web.service`로 확인합니다.
 
 안드로이드 Chrome의 알림은 HTTPS 접속과 브라우저 알림 허용, 인터넷 연결이 필요합니다. Tailscale에 라즈베리파이와 휴대폰을 같은 계정으로 연결하고 HTTPS를 구성한 뒤 설정에서 이 기기의 알림을 켜고 시험 알림을 확인하세요. HTTP 주소에서는 알림을 켤 수 없습니다. 전송 실패는 최대 24시간 재시도하며 전송과 수신이 항상 보장되는 것은 아닙니다. 푸시가 동작하려면 서버를 `--push`로 실행하고 `requirements-push.txt`의 패키지가 필요합니다.
+
+발표 연습 방법과 실제 장비에서 확인해야 할 항목은 [시연 안내](DEMO-GUIDE.md)를 참고하세요.

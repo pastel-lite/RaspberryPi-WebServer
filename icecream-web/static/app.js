@@ -93,7 +93,8 @@ function render() {
   $('normal-range').textContent = `${data.settings.min_temp}°C 이상 ~ ${data.settings.max_temp}°C 미만`.replaceAll('-', '−');
   $('received').textContent = data.received_at ? `마지막 수신 ${clock(data.received_at)}` : '측정 기록 없음';
   $('hero-description').textContent = !online ? (data.received_at ? '표시된 값은 마지막으로 수신된 기록이에요.' : '측정 기록이 없어요. 센서 연결을 확인해주세요.') : data.error ? '새 측정을 기다리고 있어요. 표시된 온도는 마지막 측정값이에요.' : '온도와 문 상태를 확인하세요.';
-  for (const button of document.querySelectorAll('[data-scenario]')) button.classList.toggle('selected', button.dataset.scenario === data.scenario);
+  $('demo-banner').hidden = live; $('demo-tools').hidden = live;
+  for (const button of document.querySelectorAll('[data-scenario]')) { const selected = button.dataset.scenario === data.scenario; button.classList.toggle('selected', selected); button.setAttribute('aria-pressed', String(selected)); }
   for (const button of document.querySelectorAll('[data-mode]')) button.setAttribute('aria-pressed', String(button.dataset.mode === data.mode));
   renderAlerts(data, online);
   const todayEvents = data.events.filter(event => event.alerted >= data.now - 86400);
@@ -232,7 +233,9 @@ function drawChart(data, target = $('chart')) {
     const empty = el('div', 'chart-empty', data.event ? '이 시간대에 저장된 온도 기록이 없어요.' : '측정값이 들어오면 온도 그래프가 그려져요.'); target.replaceChildren(empty); return;
   }
   const width = Math.max(240, target.clientWidth || 640), height = 200, left = 40, right = 10, top = 12, bottom = 33;
-  const from = data.window?.start ?? data.now - 1800, until = Math.max(from + 1, data.window?.end ?? data.now);
+  const earliest = points.length ? Math.min(...points.map(point => point.at)) : data.now;
+  const defaultFrom = Math.max(data.now - 1800, Math.min(earliest, data.now - 60));
+  const from = data.window?.start ?? defaultFrom, until = Math.max(from + 1, data.window?.end ?? data.now);
   const numbers = points.filter(p => p.temperature !== null).map(p => p.temperature);
   const low = Math.floor(Math.min(data.settings.min_temp - 1, ...numbers) / 5) * 5;
   const high = Math.ceil(Math.max(data.settings.max_temp + 1, ...numbers) / 5) * 5;
@@ -271,7 +274,8 @@ function drawChart(data, target = $('chart')) {
   if (latest?.temperature !== null && latest) markup += `<circle cx="${x(latest.at)}" cy="${y(latest.temperature)}" r="4" fill="#344a89" stroke="#fff" stroke-width="2"/>`;
   for (const fraction of [0, 1/3, 2/3, 1]) {
     const at = from + (until-from)*fraction;
-    markup += `<text x="${x(at)}" y="${height - 8}" text-anchor="${fraction === 1 ? 'end' : fraction === 0 ? 'start' : 'middle'}" fill="#667b85" font-size="14">${clock(at)}</text>`;
+    const label = until-from <= 180 ? new Date(at * 1000).toLocaleTimeString('ko-KR', {minute: '2-digit', second: '2-digit'}) : clock(at);
+    markup += `<text x="${x(at)}" y="${height - 8}" text-anchor="${fraction === 1 ? 'end' : fraction === 0 ? 'start' : 'middle'}" fill="#667b85" font-size="14">${label}</text>`;
   }
   target.innerHTML = `${markup}</svg>`;
 }
@@ -311,7 +315,7 @@ for (const button of document.querySelectorAll('[data-mode]')) button.onclick = 
   if (state.data?.mode === button.dataset.mode) return;
   change('/api/mode', {mode: button.dataset.mode}, button.dataset.mode === 'live' ? '실제 센서 연결을 확인합니다' : '예시 데이터를 표시합니다');
 };
-for (const button of document.querySelectorAll('[data-scenario]')) button.onclick = () => change('/api/scenario', {scenario: button.dataset.scenario});
+for (const button of document.querySelectorAll('[data-scenario]')) button.onclick = () => { if (state.busy) { toast('측정값을 확인 중이에요. 잠시 후 다시 시도해주세요.'); return; } change('/api/scenario', {scenario: button.dataset.scenario}); };
 for (const button of document.querySelectorAll('[data-filter]')) button.onclick = () => {
   state.filter = button.dataset.filter;
   for (const other of document.querySelectorAll('[data-filter]')) other.setAttribute('aria-pressed', String(other === button));

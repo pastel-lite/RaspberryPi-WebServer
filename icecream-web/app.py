@@ -26,7 +26,7 @@ DEFAULTS = {"name": "매장 냉동고 01", "min_temp": -22, "max_temp": -15,
 
 
 class Freezer:
-    def __init__(self, database, live=False, sensor_root=None, door_gpio=None, push_enabled=False):
+    def __init__(self, database, live=False, sensor_root=None, door_gpio=None, push_enabled=False, presentation=False):
         self.database = Path(database)
         self.database.parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
@@ -72,12 +72,14 @@ class Freezer:
             if "settings_snapshot" not in columns:
                 db.execute("ALTER TABLE events ADD COLUMN settings_snapshot TEXT")
             row = db.execute("SELECT body FROM settings WHERE id=1").fetchone()
-            self.settings = {**DEFAULTS, **(json.loads(row[0]) if row else {})}
+            defaults = dict(DEFAULTS)
+            if presentation and not live:
+                defaults.update(min_temp=15, max_temp=20, door_delay=5, temp_delay=5)
+            self.settings = {**defaults, **(json.loads(row[0]) if row else {})}
             db.execute("INSERT OR IGNORE INTO settings VALUES (1,?)", (json.dumps(self.settings),))
         if push_enabled:
             from push_service import PushService
             self.push = PushService(self)
-        self.seed_demo()
         self.restore_latest()
         with self.db() as db:
             for row in db.execute("SELECT kind,started,last_seen FROM pending_conditions WHERE source=?", (self.mode,)):
@@ -94,25 +96,6 @@ class Freezer:
                 yield db
         finally:
             db.close()
-
-    def seed_demo(self):
-        with self.db() as db:
-            if db.execute("SELECT 1 FROM readings WHERE source='demo' LIMIT 1").fetchone():
-                return
-            now = time.time()
-            for i in range(61):
-                age = 1800 - i * 30
-                opened = 720 <= age <= 1200
-                if opened:
-                    temp = -18.4 + (1200 - age) / 480 * 6.5
-                elif 420 < age < 720:
-                    temp = -11.9 - (720 - age) / 300 * 6.5
-                else:
-                    temp = -18.4 + math.sin(i * .4) * .15
-                db.execute("INSERT INTO readings(source,at,temperature,door) VALUES('demo',?,?,?)",
-                           (now-age, temp, "open" if opened else "closed"))
-            db.execute("INSERT INTO events(source,kind,started,alerted,acknowledged,resolved,settings_snapshot) VALUES('demo','door',?,?,?,?,?)",
-                       (now-1200, now-1080, now-1030, now-720, json.dumps(self.settings)))
 
     def restore_latest(self):
         self.last_sample = self.last_good = None
@@ -151,8 +134,12 @@ class Freezer:
                 elif self.scenario == "offline":
                     raise OSError("예시 센서의 연결을 끊었어요")
                 else:
-                    base = -10.8 if self.scenario == "hot" else (-13.2 if self.scenario == "door" else -18.4)
-                    value = round(base + math.sin(now / 23) * .14, 3)
+                    low, high = self.settings["min_temp"], self.settings["max_temp"]
+                    if self.scenario == "hot":
+                        value = min(125, high + 2)
+                    else:
+                        jitter = min(.14, (high - low) * .2)
+                        value = round((low + high) / 2 + math.sin(now / 23) * jitter, 3)
                 self.error = None
                 self.last_good = {"at": now, "temperature": value}
             except (OSError, ValueError) as error:
@@ -316,11 +303,6 @@ class Freezer:
                 if scenario not in ("normal", "door", "hot", "offline"):
                     raise ValueError("상황을 확인해주세요")
                 self.scenario = scenario
-                # 예시 상황 버튼은 대기 시간이 지난 상태를 재현한다.
-                if scenario in ("door", "hot"):
-                    kind = "door" if scenario == "door" else "temperature"
-                    delay = self.settings["door_delay" if kind == "door" else "temp_delay"]
-                    self.conditions[kind] = time.time()-delay-1
             elif path == "/api/ack":
                 event_id = data.get("id")
                 with self.db() as db:
@@ -533,8 +515,11 @@ def main():
     parser.add_argument("--database", default=str(ROOT / "data" / "icecream.db"))
     parser.add_argument("--door-gpio", type=int, help="문 센서 GPIO 번호 (BCM)")
     parser.add_argument("--push", action="store_true", help="Web Push 알림 활성화 (추가 패키지 필요)")
+    parser.add_argument("--presentation", action="store_true", help="새 예시 DB를 발표 연습 설정으로 시작")
     args = parser.parse_args()
-    app = Freezer(args.database, live=args.live, door_gpio=args.door_gpio, push_enabled=args.push)
+    if args.presentation and args.live:
+        parser.error("--presentation은 예시 모드에서만 사용할 수 있습니다")
+    app = Freezer(args.database, live=args.live, door_gpio=args.door_gpio, push_enabled=args.push, presentation=args.presentation)
     push_worker = None
     if app.push:
         push_worker = threading.Thread(target=app.push.run, daemon=True)

@@ -52,6 +52,7 @@
       </section>
       <section id="home" class="page" aria-labelledby="home-title">
         <div class="page-heading home-heading"><div><p class="date-label" id="today"></p><h1 id="home-title">냉동고 현황</h1></div><a class="switch-device secondary-button" href="#select-home">냉동고 선택 <span aria-hidden="true">›</span></a></div>
+        <div id="demo-banner" class="demo-banner" hidden><strong>예시 데이터</strong><span>실제 냉동고와 연결되지 않은 연습 화면이에요.</span></div>
         <div id="alerts" class="alerts" aria-live="polite"></div>
         <article class="status-card" aria-label="냉동고 현재 상태">
           <div class="status-temperature"><p class="metric-label" id="temperature-caption">현재 온도</p><div class="temperature"><span id="temperature">—</span><span class="degree">°C</span></div><span class="status-badge" id="temperature-status">측정 대기</span></div>
@@ -61,6 +62,7 @@
           <article class="record-sheet"><div class="graph-heading"><div><h2>최근 30분 온도 추이</h2><p>수신된 측정값을 표시해요.</p></div></div><div id="chart" class="chart"></div><div class="graph-key"><span><i class="line-key"></i>온도</span><span><i class="door-key"></i>문 열림</span><span><i class="range-key"></i>정상 범위</span></div></article>
           <article class="recent-sheet"><div class="graph-heading"><div><h2>최근 경고</h2><p id="daily-summary">기록을 불러오고 있어요.</p></div><a href="#history" class="text-link">전체 이력 <span aria-hidden="true">›</span></a></div><div class="recent-event" id="recent-event"></div></article>
         </div>
+        <section id="demo-tools" class="demo-panel" hidden aria-labelledby="demo-title"><div><h2 id="demo-title">예시 상황 바꾸기</h2><p>현재 설정한 경고 대기 시간이 지난 뒤 경고가 나타나요.</p></div><div class="scenario-buttons" role="group" aria-label="예시 상황 선택"><button type="button" data-scenario="normal" aria-pressed="false">정상</button><button type="button" data-scenario="hot" aria-pressed="false">온도 이상</button><button type="button" data-scenario="door" aria-pressed="false">문 열림</button><button type="button" data-scenario="offline" aria-pressed="false">온도 센서 끊김</button></div></section>
       </section>
 
       <section id="history" class="page" hidden aria-labelledby="history-title">
