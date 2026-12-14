@@ -24,7 +24,7 @@ async function refresh() {
   } catch (error) {
     state.lost = true; $('server-error').hidden = false;
     if (state.data) render();
-    else { $('door-state').textContent = '서버 연결을 확인해주세요'; $('connection').textContent = '연결 끊김'; $('connection').className = 'connection offline'; $('mode-badge').textContent = '연결 대기'; }
+    else { $('door-state').textContent = '서버 연결을 확인해주세요'; $('connection').textContent = '연결 끊김'; $('connection').className = 'connection offline'; }
   } finally { state.busy = false; }
 }
 async function change(path, body, message) {
@@ -52,8 +52,6 @@ function render() {
   const outside = data.temperature !== null && (data.temperature < data.settings.min_temp || data.temperature >= data.settings.max_temp);
   $('today').textContent = fullDate(data.now);
   $('home-title').textContent = data.settings.name;
-  $('mode-badge').textContent = live ? '실제 센서' : '예시 데이터';
-  $('mode-badge').className = `mode-badge${live ? ' live' : ''}`;
   $('connection').textContent = online ? (live ? '수신 중' : '예시 연결됨') : '연결 확인 필요';
   $('connection').className = `connection${online ? '' : ' offline'}`;
   $('temperature').textContent = data.temperature === null ? '—' : data.temperature.toFixed(1).replace('-', '−');
@@ -71,8 +69,6 @@ function render() {
   $('freezer-panel').className = `freezer-panel${data.door === 'open' && online ? ' is-open' : ''}${online ? '' : ' is-offline'}`;
   $('normal-range').textContent = `정상 범위 ${data.settings.min_temp} ~ ${data.settings.max_temp}°C`.replaceAll('-', '−');
   $('received').textContent = data.received_at ? `${clock(data.received_at)} 마지막 수신` : '측정 기록 없음';
-  $('demo-tools').hidden = live;
-  $('source-note').textContent = live ? '실제 온도 센서의 측정값입니다. 문 상태는 아직 측정하지 않아요.' : '예시 데이터입니다. 실제 센서 측정값과 분리해 저장해요.';
   for (const button of document.querySelectorAll('[data-scenario]')) button.classList.toggle('selected', button.dataset.scenario === data.scenario);
   for (const button of document.querySelectorAll('[data-mode]')) button.setAttribute('aria-pressed', String(button.dataset.mode === data.mode));
   renderAlerts(data, online);
@@ -174,7 +170,7 @@ function renderEventDetail(detail) {
   }
   body.append(summary);
   const graphTitle = el('div', 'graph-heading detail-graph-title');
-  graphTitle.append(el('h3', '', '사건 전후 온도'), el('span', '', detail.mode === 'live' ? '실제 측정' : '예시 기록'));
+  graphTitle.append(el('h3', '', '사건 전후 온도'), el('span', '', detail.mode === 'live' ? '온도 기록' : '예시 기록'));
   const chart = el('div', 'chart detail-chart'); chart.id = 'detail-chart';
   const key = el('div', 'graph-key');
   for (const [cls, text] of [['line-key', '온도'], ['door-key', '이상 지속 구간'], ['range-key', '정상 범위']]) {

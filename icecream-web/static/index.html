@@ -21,14 +21,14 @@
       <a href="#history" data-nav="history"><span>≡</span> 지난 기록</a>
       <a href="#settings" data-nav="settings"><span>⚙</span> 설정</a>
     </nav>
-    <div class="sidebar-bottom"><span class="tiny-freezer">−18°</span><p>문이 닫힌 뒤에도<br>온도를 함께 확인하세요.</p></div>
+    <div class="sidebar-bottom"><p>문이 닫힌 뒤에도<br>온도를 함께 확인하세요.</p></div>
   </aside>
 
   <div class="workspace">
     <header class="topbar">
       <a class="mobile-brand" href="#home">❄ 아이스크림을 지켜라!</a>
       <span class="desktop-heading">냉동고 관리</span>
-      <div class="topbar-actions"><span class="mode-badge" id="mode-badge">불러오는 중</span><a class="icon-button" href="#settings" aria-label="설정 열기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.3 3-.6 2.1-1.8 1L4.8 6 2.4 10l1.6 1.5v2L2.4 15l2.4 4 2.1-.2 1.8 1 .6 2.2h4.8l.6-2.2 1.8-1 2.1.2 2.4-4-1.6-1.5v-2L21 10l-2.4-4-2.1.1-1.8-1-.6-2.1z"/><circle cx="11.7" cy="12.5" r="3"/></svg></a></div>
+      <div class="topbar-actions"><a class="icon-button" href="#settings" aria-label="설정 열기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.3 3-.6 2.1-1.8 1L4.8 6 2.4 10l1.6 1.5v2L2.4 15l2.4 4 2.1-.2 1.8 1 .6 2.2h4.8l.6-2.2 1.8-1 2.1.2 2.4-4-1.6-1.5v-2L21 10l-2.4-4-2.1.1-1.8-1-.6-2.1z"/><circle cx="11.7" cy="12.5" r="3"/></svg></a></div>
     </header>
 
     <main>
@@ -65,8 +65,6 @@
 
         <div class="camera-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12v12H3zM15 10l6-3v10l-6-3"/></svg><div><h3>매장 CCTV</h3><p>연결된 카메라가 없어요.</p></div><button class="quiet-button" id="camera-info">연결 안내</button></div>
 
-        <details id="demo-tools" class="demo-tools"><summary>예시 상황 바꾸기 <span>센서 없이 화면 확인</span></summary><div class="scenario-buttons"><button data-scenario="normal">정상</button><button data-scenario="door">문 열림 경고</button><button data-scenario="hot">온도 이상</button><button data-scenario="offline">연결 끊김</button></div><p>경고 대기 시간이 지난 예시 상황을 보여줘요. 실제 냉동고는 움직이지 않아요.</p></details>
-        <p class="page-footnote" id="source-note">예시 데이터로 화면을 확인하고 있어요.</p>
       </section>
 
       <section id="history" class="page" hidden aria-labelledby="history-title">
@@ -84,7 +82,6 @@
           <fieldset class="delay-field"><legend>경고까지 기다릴 시간</legend><label>문 열림 <span><input name="door_delay" type="number" min="1" max="86400" required> 초</span></label><label>온도 이상 <span><input name="temp_delay" type="number" min="1" max="86400" required> 초</span></label><label>연결 끊김 판단 <span><input name="stale_after" type="number" min="1" max="86400" required> 초</span></label></fieldset>
           <p id="form-message" role="status"></p><button class="primary-button" type="submit">변경 내용 저장</button>
         </form>
-        <div class="source-settings"><h2>표시할 데이터</h2><p>센서를 뺀 동안은 예시 데이터로 확인할 수 있어요.</p><div class="source-options" role="group" aria-label="데이터 선택"><button data-mode="demo" aria-pressed="false">예시 데이터</button><button data-mode="live" aria-pressed="false">실제 센서</button></div><p class="source-help">실제 센서는 라즈베리파이에서 이 웹 서버를 실행할 때 읽을 수 있어요. 문 센서와 온도 센서의 상태를 확인할 수 있어요.</p></div>
       </section>
     </main>
   </div>
